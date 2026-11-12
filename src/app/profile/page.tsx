@@ -1,10 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Sidebar from "@/app/components/Sidebar";
 import Topbar from "@/app/components/Topbar";
 
 type FormErrors = { name?: string; cgpa?: string; backlogs?: string };
+
+type Profile = {
+  id: number;
+  name: string;
+  cgpa: number;
+  activeBacklogs: number;
+  createdAt: string;
+};
 
 export default function ProfilePage() {
   const [name, setName] = useState("");
@@ -14,6 +22,30 @@ export default function ProfilePage() {
   const [serverError, setServerError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState("");
+
+  const loadProfiles = useCallback(async () => {
+    try {
+      const response = await fetch("/api/profile");
+      if (!response.ok) {
+        throw new Error("Request failed");
+      }
+      const data: Profile[] = await response.json();
+      setProfiles(data);
+      setListError("");
+    } catch {
+      setListError("Could not load saved profiles");
+    } finally {
+      setLoadingList(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProfiles();
+  }, [loadProfiles]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -66,6 +98,7 @@ export default function ProfilePage() {
       }
 
       setSuccessMessage(`Saved to database! (id: ${data.id})`);
+      await loadProfiles();
     } catch {
       setServerError("Could not reach the server");
     } finally {
@@ -127,6 +160,43 @@ export default function ProfilePage() {
           {serverError && <p className="mt-4 text-red-600">{serverError}</p>}
           {successMessage && (
             <p className="mt-4 text-green-700">{successMessage}</p>
+          )}
+
+          <h2 className="mt-10 mb-4 text-lg font-semibold">Saved Profiles</h2>
+
+          {loadingList && <p className="text-gray-500">Loading...</p>}
+          {listError && <p className="text-red-600">{listError}</p>}
+          {!loadingList && !listError && profiles.length === 0 && (
+            <p className="text-gray-500">No profiles saved yet.</p>
+          )}
+
+          {profiles.length > 0 && (
+            <div className="max-w-2xl overflow-hidden rounded-lg border bg-white shadow-sm">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-50 text-gray-600">
+                  <tr>
+                    <th className="px-4 py-2">ID</th>
+                    <th className="px-4 py-2">Name</th>
+                    <th className="px-4 py-2">CGPA</th>
+                    <th className="px-4 py-2">Backlogs</th>
+                    <th className="px-4 py-2">Saved on</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {profiles.map((p) => (
+                    <tr key={p.id} className="border-t">
+                      <td className="px-4 py-2">{p.id}</td>
+                      <td className="px-4 py-2">{p.name}</td>
+                      <td className="px-4 py-2">{p.cgpa}</td>
+                      <td className="px-4 py-2">{p.activeBacklogs}</td>
+                      <td className="px-4 py-2">
+                        {new Date(p.createdAt).toLocaleDateString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </main>
       </div>
