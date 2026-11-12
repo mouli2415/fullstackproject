@@ -4,25 +4,23 @@ import { useState } from "react";
 import Sidebar from "@/app/components/Sidebar";
 import Topbar from "@/app/components/Topbar";
 
+type FormErrors = { name?: string; cgpa?: string; backlogs?: string };
+
 export default function ProfilePage() {
   const [name, setName] = useState("");
   const [cgpa, setCgpa] = useState("");
   const [backlogs, setBacklogs] = useState("");
-  const [saved, setSaved] = useState<null | {
-    name: string;
-    cgpa: string;
-    backlogs: string;
-  }>(null);
-  const [errors, setErrors] = useState<{
-    name?: string;
-    cgpa?: string;
-    backlogs?: string;
-  }>({});
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [serverError, setServerError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setServerError("");
+    setSuccessMessage("");
 
-    const newErrors: { name?: string; cgpa?: string; backlogs?: string } = {};
+    const newErrors: FormErrors = {};
 
     if (name.trim() === "") {
       newErrors.name = "Name is required";
@@ -35,22 +33,44 @@ export default function ProfilePage() {
 
     const backlogsNum = Number(backlogs);
     if (
-    backlogs.trim() === "" ||
-    !Number.isInteger(backlogsNum) ||
-    backlogsNum < 0 ||
-    backlogsNum > 60
+      backlogs.trim() === "" ||
+      !Number.isInteger(backlogsNum) ||
+      backlogsNum < 0 ||
+      backlogsNum > 60
     ) {
       newErrors.backlogs = "Backlogs must be a whole number between 0 and 60";
     }
 
     setErrors(newErrors);
-
     if (Object.keys(newErrors).length > 0) {
-      setSaved(null);
       return;
     }
 
-    setSaved({ name, cgpa, backlogs });
+    setSubmitting(true);
+    try {
+      const response = await fetch("/api/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          cgpa: cgpaNum,
+          activeBacklogs: backlogsNum,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setServerError(data.error || "Something went wrong");
+        return;
+      }
+
+      setSuccessMessage(`Saved to database! (id: ${data.id})`);
+    } catch {
+      setServerError("Could not reach the server");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -97,16 +117,16 @@ export default function ProfilePage() {
 
             <button
               type="submit"
-              className="mt-6 rounded bg-blue-600 px-4 py-2 text-white"
+              disabled={submitting}
+              className="mt-6 rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
             >
-              Save
+              {submitting ? "Saving..." : "Save"}
             </button>
           </form>
 
-          {saved && (
-            <p className="mt-4 text-green-700">
-              Saved: {saved.name}, CGPA {saved.cgpa}, Backlogs {saved.backlogs}
-            </p>
+          {serverError && <p className="mt-4 text-red-600">{serverError}</p>}
+          {successMessage && (
+            <p className="mt-4 text-green-700">{successMessage}</p>
           )}
         </main>
       </div>
