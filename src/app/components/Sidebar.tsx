@@ -12,7 +12,12 @@ export default function Sidebar() {
         <Link href="/profile" className="rounded px-3 py-2 hover:bg-slate-700">
           Profile
         </Link>
-        <p className="rounded px-3 py-2 text-slate-400">Companies (soon)</p>
+        <Link
+          href="/admin/drives"
+          className="rounded px-3 py-2 hover:bg-slate-700"
+        >
+          Manage Drives
+        </Link>
         <p className="rounded px-3 py-2 text-slate-400">Readiness (soon)</p>
       </nav>
     </aside>
