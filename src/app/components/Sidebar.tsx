@@ -12,6 +12,9 @@ export default function Sidebar() {
         <Link href="/profile" className="rounded px-3 py-2 hover:bg-slate-700">
           Profile
         </Link>
+        <Link href="/evidence" className="rounded px-3 py-2 hover:bg-slate-700">
+          Skills and Evidence
+        </Link>
         <Link
           href="/eligibility"
           className="rounded px-3 py-2 hover:bg-slate-700"
@@ -23,6 +26,12 @@ export default function Sidebar() {
           className="rounded px-3 py-2 hover:bg-slate-700"
         >
           Manage Drives
+        </Link>
+        <Link
+          href="/admin/requirements"
+          className="rounded px-3 py-2 hover:bg-slate-700"
+        >
+          Requirements
         </Link>
         <p className="rounded px-3 py-2 text-slate-400">Readiness (soon)</p>
       </nav>

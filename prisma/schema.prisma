@@ -18,7 +18,11 @@ model StudentProfile {
   activeBacklogs Int
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  skills      StudentSkill[]
+  assessments AssessmentResult[]
 }
+
 model Company {
   id        Int                @id @default(autoincrement())
   name      String             @unique
@@ -36,4 +40,47 @@ model RecruitmentDrive {
   details           String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+
+  requirements DriveRequirement[]
+}
+
+model Skill {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  requirements DriveRequirement[]
+  studentSkills StudentSkill[]
+  assessments  AssessmentResult[]
+}
+
+model DriveRequirement {
+  id            Int              @id @default(autoincrement())
+  driveId       Int
+  drive         RecruitmentDrive @relation(fields: [driveId], references: [id])
+  skillId       Int
+  skill         Skill            @relation(fields: [skillId], references: [id])
+  requiredLevel Int
+
+  @@unique([driveId, skillId])
+}
+
+model StudentSkill {
+  id                Int            @id @default(autoincrement())
+  studentId         Int
+  student           StudentProfile @relation(fields: [studentId], references: [id])
+  skillId           Int
+  skill             Skill          @relation(fields: [skillId], references: [id])
+  selfReportedLevel Int
+
+  @@unique([studentId, skillId])
+}
+
+model AssessmentResult {
+  id        Int            @id @default(autoincrement())
+  studentId Int
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+  skillId   Int
+  skill     Skill          @relation(fields: [skillId], references: [id])
+  score     Int
+  takenAt   DateTime       @default(now())
 }
