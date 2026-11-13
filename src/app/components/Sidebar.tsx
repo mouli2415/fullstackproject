@@ -13,6 +13,12 @@ export default function Sidebar() {
           Profile
         </Link>
         <Link
+          href="/eligibility"
+          className="rounded px-3 py-2 hover:bg-slate-700"
+        >
+          Eligibility
+        </Link>
+        <Link
           href="/admin/drives"
           className="rounded px-3 py-2 hover:bg-slate-700"
         >
