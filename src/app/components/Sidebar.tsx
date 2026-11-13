@@ -21,6 +21,9 @@ export default function Sidebar() {
         >
           Eligibility
         </Link>
+        <Link href="/skill-gap" className="rounded px-3 py-2 hover:bg-slate-700">
+          Skill Gap
+        </Link>
         <Link
           href="/admin/drives"
           className="rounded px-3 py-2 hover:bg-slate-700"
