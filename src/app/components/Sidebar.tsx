@@ -24,6 +24,12 @@ export default function Sidebar() {
         <Link href="/skill-gap" className="rounded px-3 py-2 hover:bg-slate-700">
           Skill Gap
         </Link>
+        <Link href="/planner" className="rounded px-3 py-2 hover:bg-slate-700">
+          Planner
+        </Link>
+        <Link href="/progress" className="rounded px-3 py-2 hover:bg-slate-700">
+          Progress
+        </Link>
         <Link
           href="/admin/drives"
           className="rounded px-3 py-2 hover:bg-slate-700"
@@ -36,7 +42,6 @@ export default function Sidebar() {
         >
           Requirements
         </Link>
-        <p className="rounded px-3 py-2 text-slate-400">Readiness (soon)</p>
       </nav>
     </aside>
   );
