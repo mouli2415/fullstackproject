@@ -21,6 +21,7 @@ model StudentProfile {
 
   skills      StudentSkill[]
   assessments AssessmentResult[]
+  tasks PreparationTask[]
 }
 
 model Company {
@@ -42,6 +43,7 @@ model RecruitmentDrive {
   updatedAt         DateTime @updatedAt
 
   requirements DriveRequirement[]
+  tasks PreparationTask[]
 }
 
 model Skill {
@@ -51,6 +53,7 @@ model Skill {
   requirements DriveRequirement[]
   studentSkills StudentSkill[]
   assessments  AssessmentResult[]
+  tasks PreparationTask[]
 }
 
 model DriveRequirement {
@@ -83,4 +86,19 @@ model AssessmentResult {
   skill     Skill          @relation(fields: [skillId], references: [id])
   score     Int
   takenAt   DateTime       @default(now())
+}
+model PreparationTask {
+  id          Int              @id @default(autoincrement())
+  studentId   Int
+  student     StudentProfile   @relation(fields: [studentId], references: [id])
+  driveId     Int
+  drive       RecruitmentDrive @relation(fields: [driveId], references: [id])
+  skillId     Int?
+  skill       Skill?           @relation(fields: [skillId], references: [id])
+  title       String
+  status      String           @default("pending")
+  createdAt   DateTime         @default(now())
+  completedAt DateTime?
+
+  @@unique([studentId, driveId, title])
 }
