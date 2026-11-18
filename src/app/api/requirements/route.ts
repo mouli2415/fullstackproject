@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please log in" }, { status: 401 });
+    }
+
     const requirements = await prisma.driveRequirement.findMany({
       include: { skill: true, drive: { include: { company: true } } },
       orderBy: [{ driveId: "asc" }, { skillId: "asc" }],
@@ -19,6 +25,17 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please log in" }, { status: 401 });
+    }
+    if (user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Only the placement cell can change requirements" },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const driveId = Number(body.driveId);
     const skillId = Number(body.skillId);

@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser, canAccessStudent } from "@/lib/auth";
 
 export async function GET(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please log in" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
     const studentId = Number(searchParams.get("studentId"));
 
     if (!Number.isInteger(studentId) || studentId <= 0) {
       return NextResponse.json({ error: "Valid studentId is required" }, { status: 400 });
+    }
+    if (!(await canAccessStudent(user, studentId))) {
+      return NextResponse.json({ error: "Not allowed" }, { status: 403 });
     }
 
     const results = await prisma.assessmentResult.findMany({
@@ -22,8 +31,20 @@ export async function GET(request: Request) {
   }
 }
 
+// Only the placement cell records assessment results.
 export async function POST(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please log in" }, { status: 401 });
+    }
+    if (user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Only the placement cell can record assessment results" },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const studentId = Number(body.studentId);
     const skillId = Number(body.skillId);

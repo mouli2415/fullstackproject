@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
 
 export async function GET() {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please log in" }, { status: 401 });
+    }
+
     const skills = await prisma.skill.findMany({
       orderBy: { name: "asc" },
     });
@@ -18,6 +24,17 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Please log in" }, { status: 401 });
+    }
+    if (user.role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Only the placement cell can add skills" },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const name = typeof body.name === "string" ? body.name.trim() : "";
 

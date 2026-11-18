@@ -1,9 +1,11 @@
+import { redirect } from "next/navigation";
 import Sidebar from "@/app/components/Sidebar";
 import Topbar from "@/app/components/Topbar";
 import StatCard from "@/app/components/StatCard";
 import CompanyCard from "@/app/components/CompanyCard";
 import ReadinessBar from "@/app/components/ReadinessBar";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,11 @@ async function getDrives() {
 }
 
 export default async function Home() {
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect("/login");
+  }
+
   const drives = await getDrives();
 
   return (

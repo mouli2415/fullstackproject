@@ -18,10 +18,12 @@ model StudentProfile {
   activeBacklogs Int
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
-
+  
   skills      StudentSkill[]
   assessments AssessmentResult[]
   tasks PreparationTask[]
+  userId Int?  @unique
+  user   User? @relation(fields: [userId], references: [id])
 }
 
 model Company {
@@ -101,4 +103,17 @@ model PreparationTask {
   completedAt DateTime?
 
   @@unique([studentId, driveId, title])
+}
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+model User {
+  id           Int             @id @default(autoincrement())
+  email        String          @unique
+  passwordHash String
+  role         Role            @default(STUDENT)
+  createdAt    DateTime        @default(now())
+  profile      StudentProfile?
 }
