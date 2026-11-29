@@ -10,10 +10,17 @@ export async function getSkillGapRows(studentId: number, driveId: number) {
     return null;
   }
 
-  const assessments = await prisma.assessmentResult.findMany({
-    where: { studentId },
-    orderBy: { takenAt: "desc" },
-  });
+  const [assessments, claims, proofs] = await Promise.all([
+    prisma.assessmentResult.findMany({
+      where: { studentId },
+      orderBy: { takenAt: "desc" },
+    }),
+    prisma.studentSkill.findMany({ where: { studentId } }),
+    prisma.skillProof.findMany({
+      where: { studentId, status: { in: ["pending", "verified"] } },
+    }),
+  ]);
+
   const latestScores: Record<number, number> = {};
   for (const a of assessments) {
     if (latestScores[a.skillId] === undefined) {
@@ -21,10 +28,19 @@ export async function getSkillGapRows(studentId: number, driveId: number) {
     }
   }
 
-  const claims = await prisma.studentSkill.findMany({ where: { studentId } });
   const claimedLevels: Record<number, number> = {};
   for (const c of claims) {
     claimedLevels[c.skillId] = c.selfReportedLevel;
+  }
+
+  const verifiedLevels: Record<number, number> = {};
+  const pendingSkillIds: number[] = [];
+  for (const p of proofs) {
+    if (p.status === "verified") {
+      verifiedLevels[p.skillId] = Math.max(verifiedLevels[p.skillId] ?? 0, p.level);
+    } else if (!pendingSkillIds.includes(p.skillId)) {
+      pendingSkillIds.push(p.skillId);
+    }
   }
 
   const rows = analyzeSkillGap(
@@ -34,7 +50,8 @@ export async function getSkillGapRows(studentId: number, driveId: number) {
       requiredLevel: r.requiredLevel,
     })),
     latestScores,
-    claimedLevels
+    claimedLevels,
+    { verifiedLevels, pendingSkillIds }
   );
 
   return { drive, rows };

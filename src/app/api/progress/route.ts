@@ -1,19 +1,17 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getCurrentUser, resolveStudentId } from "@/lib/auth";
+import { jsonError } from "@/lib/api";
 
 export async function GET(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return jsonError("Please log in", 401);
+
     const { searchParams } = new URL(request.url);
-    const studentId = Number(searchParams.get("studentId"));
-
-    if (!Number.isInteger(studentId) || studentId <= 0) {
-      return NextResponse.json({ error: "Valid studentId is required" }, { status: 400 });
-    }
-
-    const student = await prisma.studentProfile.findUnique({ where: { id: studentId } });
-    if (!student) {
-      return NextResponse.json({ error: "Student not found" }, { status: 404 });
-    }
+    const r = await resolveStudentId(user, searchParams.get("studentId"));
+    if ("error" in r) return jsonError(r.error, r.status);
+    const studentId = r.studentId;
 
     const assessments = await prisma.assessmentResult.findMany({
       where: { studentId },
@@ -49,13 +47,9 @@ export async function GET(request: Request) {
     const tasks = await prisma.preparationTask.findMany({ where: { studentId } });
     const done = tasks.filter((t) => t.status === "done").length;
 
-    return NextResponse.json({
-      student: { id: student.id, name: student.name },
-      skills,
-      tasks: { done, total: tasks.length },
-    });
+    return NextResponse.json({ skills, tasks: { done, total: tasks.length } });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Could not load progress" }, { status: 500 });
+    return jsonError("Could not load progress", 500);
   }
 }

@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { jsonError, parseFiniteNumber, parseId, parseJson } from "@/lib/api";
 
 export async function GET() {
   try {
     const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Please log in" }, { status: 401 });
-    }
+    if (!user) return jsonError("Please log in", 401);
 
     const requirements = await prisma.driveRequirement.findMany({
       include: { skill: true, drive: { include: { company: true } } },
@@ -16,52 +15,33 @@ export async function GET() {
     return NextResponse.json(requirements);
   } catch (error) {
     console.error(error);
-    return NextResponse.json(
-      { error: "Could not load requirements" },
-      { status: 500 }
-    );
+    return jsonError("Could not load requirements", 500);
   }
 }
 
 export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Please log in" }, { status: 401 });
-    }
-    if (user.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Only the placement cell can change requirements" },
-        { status: 403 }
-      );
-    }
+    if (!user) return jsonError("Please log in", 401);
+    if (user.role !== "ADMIN") return jsonError("Only the placement cell can change requirements", 403);
 
-    const body = await request.json();
-    const driveId = Number(body.driveId);
-    const skillId = Number(body.skillId);
-    const requiredLevel = Number(body.requiredLevel);
+    const body = await parseJson(request);
+    if (!body) return jsonError("Invalid request body", 400);
 
-    if (!Number.isInteger(driveId) || driveId <= 0) {
-      return NextResponse.json({ error: "Valid driveId is required" }, { status: 400 });
-    }
-    if (!Number.isInteger(skillId) || skillId <= 0) {
-      return NextResponse.json({ error: "Valid skillId is required" }, { status: 400 });
-    }
-    if (![1, 2, 3].includes(requiredLevel)) {
-      return NextResponse.json(
-        { error: "Level must be 1 (Beginner), 2 (Intermediate) or 3 (Advanced)" },
-        { status: 400 }
-      );
+    const driveId = parseId(body.driveId);
+    const skillId = parseId(body.skillId);
+    const requiredLevel = parseFiniteNumber(body.requiredLevel);
+
+    if (!driveId) return jsonError("Valid driveId is required", 400);
+    if (!skillId) return jsonError("Valid skillId is required", 400);
+    if (requiredLevel === null || ![1, 2, 3].includes(requiredLevel)) {
+      return jsonError("Level must be 1 (Beginner), 2 (Intermediate) or 3 (Advanced)", 400);
     }
 
     const drive = await prisma.recruitmentDrive.findUnique({ where: { id: driveId } });
-    if (!drive) {
-      return NextResponse.json({ error: "Drive not found" }, { status: 404 });
-    }
+    if (!drive) return jsonError("Drive not found", 404);
     const skill = await prisma.skill.findUnique({ where: { id: skillId } });
-    if (!skill) {
-      return NextResponse.json({ error: "Skill not found" }, { status: 404 });
-    }
+    if (!skill) return jsonError("Skill not found", 404);
 
     const requirement = await prisma.driveRequirement.upsert({
       where: { driveId_skillId: { driveId, skillId } },
@@ -69,13 +49,30 @@ export async function POST(request: Request) {
       create: { driveId, skillId, requiredLevel },
       include: { skill: true, drive: { include: { company: true } } },
     });
-
     return NextResponse.json(requirement, { status: 201 });
   } catch (error) {
     console.error(error);
-    return NextResponse.json(
-      { error: "Could not save requirement" },
-      { status: 500 }
-    );
+    return jsonError("Could not save requirement", 500);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return jsonError("Please log in", 401);
+    if (user.role !== "ADMIN") return jsonError("Only the placement cell can change requirements", 403);
+
+    const { searchParams } = new URL(request.url);
+    const id = parseId(searchParams.get("id"));
+    if (!id) return jsonError("Valid requirement id is required", 400);
+
+    const existing = await prisma.driveRequirement.findUnique({ where: { id } });
+    if (!existing) return jsonError("Requirement not found", 404);
+
+    await prisma.driveRequirement.delete({ where: { id } });
+    return NextResponse.json({ deleted: true, id });
+  } catch (error) {
+    console.error(error);
+    return jsonError("Could not delete requirement", 500);
   }
 }

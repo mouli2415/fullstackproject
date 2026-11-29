@@ -1,146 +1,115 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { jsonError, text, isDuplicateError, parseFiniteNumber, parseJson } from "@/lib/api";
 
-function academicError(cgpa: number, activeBacklogs: number): string | null {
-  if (isNaN(cgpa) || cgpa < 0 || cgpa > 10) {
-    return "CGPA must be between 0 and 10";
+type Basics = { name: string; branch: string; year: number; phone: string | null };
+
+const PHONE_PATTERN = /^[0-9+\-\s()]{7,20}$/;
+
+function checkBasics(
+  body: Record<string, unknown>
+): { error: string } | Basics {
+  const name = text(body.name);
+  const branch = text(body.branch);
+  const year = parseFiniteNumber(body.year);
+  const phoneRaw = text(body.phone);
+  if (name === "" || name.length > 100) {
+    return { error: "Name is required (max 100 characters)" };
   }
-  if (
-    !Number.isInteger(activeBacklogs) ||
-    activeBacklogs < 0 ||
-    activeBacklogs > 60
-  ) {
-    return "Backlogs must be a whole number between 0 and 60";
+  if (branch === "" || branch.length > 60) {
+    return { error: "Branch is required (max 60 characters)" };
   }
-  return null;
+  if (year === null || !Number.isInteger(year) || year < 1 || year > 6) {
+    return { error: "Year must be a whole number between 1 and 6" };
+  }
+  if (phoneRaw !== "" && !PHONE_PATTERN.test(phoneRaw)) {
+    return { error: "Enter a valid phone number (7 to 20 digits/characters)" };
+  }
+  return { name, branch, year, phone: phoneRaw === "" ? null : phoneRaw };
 }
 
-// Student sees only their own profile. Admin sees all.
+// A student sees only their own profile (null if not created yet).
 export async function GET() {
   try {
     const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Please log in" }, { status: 401 });
-    }
+    if (!user) return jsonError("Please log in", 401);
+    if (user.role !== "STUDENT") return jsonError("Students only", 403);
 
-    const profiles = await prisma.studentProfile.findMany({
-      where: user.role === "ADMIN" ? {} : { userId: user.id },
-      orderBy: { createdAt: "desc" },
+    const profile = await prisma.studentProfile.findUnique({
+      where: { userId: user.id },
+      include: {
+        resume: {
+          select: { fileName: true, mimeType: true, size: true, updatedAt: true },
+        },
+      },
     });
-    return NextResponse.json(profiles);
+    return NextResponse.json(profile);
   } catch (error) {
     console.error(error);
-    return NextResponse.json(
-      { error: "Could not load profiles" },
-      { status: 500 }
-    );
+    return jsonError("Could not load profile", 500);
   }
 }
 
-// A student creates their own profile ONCE.
+// Student creates their profile once. CGPA and backlogs are NOT set here.
 export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Please log in" }, { status: 401 });
-    }
-    if (user.role !== "STUDENT") {
-      return NextResponse.json(
-        { error: "Only students can create a profile" },
-        { status: 403 }
-      );
-    }
+    if (!user) return jsonError("Please log in", 401);
+    if (user.role !== "STUDENT") return jsonError("Students only", 403);
 
     const existing = await prisma.studentProfile.findUnique({
       where: { userId: user.id },
     });
-    if (existing) {
-      return NextResponse.json(
-        {
-          error:
-            "You already have a profile. Ask the placement cell to update official academic details.",
-        },
-        { status: 409 }
-      );
-    }
+    if (existing) return jsonError("You already have a profile", 409);
 
-    const body = await request.json();
-    const name = typeof body.name === "string" ? body.name.trim() : "";
-    const cgpa = Number(body.cgpa);
-    const activeBacklogs = Number(body.activeBacklogs);
+    const body = await parseJson(request);
+    if (!body) return jsonError("Invalid request body", 400);
+    const basics = checkBasics(body);
+    if ("error" in basics) return jsonError(basics.error, 400);
 
-    if (name === "" || name.length > 100) {
-      return NextResponse.json(
-        { error: "Name is required (max 100 characters)" },
-        { status: 400 }
-      );
-    }
-    const problem = academicError(cgpa, activeBacklogs);
-    if (problem) {
-      return NextResponse.json({ error: problem }, { status: 400 });
+    const enrollmentNo = text(body.enrollmentNo);
+    if (enrollmentNo.length < 3 || enrollmentNo.length > 30) {
+      return jsonError("Enrollment number must be 3 to 30 characters", 400);
     }
 
     const profile = await prisma.studentProfile.create({
-      data: { name, cgpa, activeBacklogs, userId: user.id },
+      data: { ...basics, enrollmentNo, userId: user.id },
     });
     return NextResponse.json(profile, { status: 201 });
   } catch (error) {
+    if (isDuplicateError(error)) {
+      return jsonError("This enrollment number is already registered", 409);
+    }
     console.error(error);
-    return NextResponse.json(
-      { error: "Could not save profile" },
-      { status: 500 }
-    );
+    return jsonError("Could not save profile", 500);
   }
 }
 
-// Only the placement cell can change official academic records.
+// Student edits name, branch and year only (never CGPA or backlogs).
 export async function PATCH(request: Request) {
   try {
     const user = await getCurrentUser();
-    if (!user) {
-      return NextResponse.json({ error: "Please log in" }, { status: 401 });
-    }
-    if (user.role !== "ADMIN") {
-      return NextResponse.json(
-        { error: "Only the placement cell can update academic records" },
-        { status: 403 }
-      );
-    }
+    if (!user) return jsonError("Please log in", 401);
+    if (user.role !== "STUDENT") return jsonError("Students only", 403);
 
-    const body = await request.json();
-    const studentId = Number(body.studentId);
-    const cgpa = Number(body.cgpa);
-    const activeBacklogs = Number(body.activeBacklogs);
-
-    if (!Number.isInteger(studentId) || studentId <= 0) {
-      return NextResponse.json(
-        { error: "Valid studentId is required" },
-        { status: 400 }
-      );
-    }
-    const problem = academicError(cgpa, activeBacklogs);
-    if (problem) {
-      return NextResponse.json({ error: problem }, { status: 400 });
-    }
+    const body = await parseJson(request);
+    if (!body) return jsonError("Invalid request body", 400);
+    const basics = checkBasics(body);
+    if ("error" in basics) return jsonError(basics.error, 400);
 
     const existing = await prisma.studentProfile.findUnique({
-      where: { id: studentId },
+      where: { userId: user.id },
     });
-    if (!existing) {
-      return NextResponse.json({ error: "Student not found" }, { status: 404 });
-    }
+    if (!existing) return jsonError("Please create your profile first", 404);
 
     const updated = await prisma.studentProfile.update({
-      where: { id: studentId },
-      data: { cgpa, activeBacklogs },
+      where: { id: existing.id },
+      data: basics,
     });
     return NextResponse.json(updated);
   } catch (error) {
     console.error(error);
-    return NextResponse.json(
-      { error: "Could not update profile" },
-      { status: 500 }
-    );
+    return jsonError("Could not update profile", 500);
   }
 }

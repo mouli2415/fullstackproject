@@ -41,7 +41,7 @@ export async function getSession(): Promise<{ userId: number } | null> {
     const { payload } = await jwtVerify(token, getKey(), {
       algorithms: ["HS256"],
     });
-    if (typeof payload.userId !== "number") {
+    if (typeof payload.userId !== "number" || !Number.isInteger(payload.userId) || payload.userId <= 0) {
       return null;
     }
     return { userId: payload.userId };

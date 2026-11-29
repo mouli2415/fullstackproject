@@ -2,31 +2,39 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { createSession } from "@/lib/session";
+import { jsonError, parseJson } from "@/lib/api";
+import { checkRateLimit, clearRateLimit } from "@/lib/rateLimit";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const email =
-      typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const body = await parseJson(request);
+    if (!body) return jsonError("Invalid request body", 400);
+
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
 
-    const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
-    const passwordOk = user
-      ? await bcrypt.compare(password, user.passwordHash)
-      : false;
+    if (!email || !password) {
+      return jsonError("Email and password are required", 400);
+    }
 
-    // Same message for "no such email" and "wrong password"
-    if (!user || !passwordOk) {
-      return NextResponse.json(
-        { error: "Invalid email or password" },
-        { status: 401 }
+    const key = `login:${email}`;
+    const limit = checkRateLimit(key, 8, 10 * 60 * 1000);
+    if (!limit.allowed) {
+      return jsonError(
+        `Too many attempts. Try again in ${Math.ceil(limit.retryAfterSeconds / 60)} minute(s).`,
+        429
       );
     }
 
+    const user = await prisma.user.findUnique({ where: { email } });
+    const ok = user ? await bcrypt.compare(password, user.passwordHash) : false;
+    if (!user || !ok) return jsonError("Invalid email or password", 401);
+
+    clearRateLimit(key);
     await createSession(user.id);
     return NextResponse.json({ id: user.id, email: user.email, role: user.role });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Could not log in" }, { status: 500 });
+    return jsonError("Could not log in", 500);
   }
 }

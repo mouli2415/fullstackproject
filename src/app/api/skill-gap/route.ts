@@ -1,71 +1,66 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { analyzeSkillGap } from "@/lib/skillGap";
+import { getCurrentUser, resolveStudentId } from "@/lib/auth";
+import { jsonError, parseId } from "@/lib/api";
+import { getSkillGapRows } from "@/lib/skillGapData";
 import { computeReadiness } from "@/lib/readiness";
+import { checkEligibility } from "@/lib/eligibility";
 
+// Everything for ONE drive: eligibility, skill gap and readiness.
 export async function GET(request: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return jsonError("Please log in", 401);
+
     const { searchParams } = new URL(request.url);
-    const studentId = Number(searchParams.get("studentId"));
-    const driveId = Number(searchParams.get("driveId"));
+    const r = await resolveStudentId(user, searchParams.get("studentId"));
+    if ("error" in r) return jsonError(r.error, r.status);
 
-    if (!Number.isInteger(studentId) || studentId <= 0) {
-      return NextResponse.json({ error: "Valid studentId is required" }, { status: 400 });
-    }
-    if (!Number.isInteger(driveId) || driveId <= 0) {
-      return NextResponse.json({ error: "Valid driveId is required" }, { status: 400 });
-    }
+    const driveId = parseId(searchParams.get("driveId"));
+    if (!driveId) return jsonError("Valid driveId is required", 400);
 
-    const student = await prisma.studentProfile.findUnique({ where: { id: studentId } });
-    if (!student) {
-      return NextResponse.json({ error: "Student not found" }, { status: 404 });
-    }
-
-    const drive = await prisma.recruitmentDrive.findUnique({
-      where: { id: driveId },
-      include: { company: true, requirements: { include: { skill: true } } },
+    const student = await prisma.studentProfile.findUnique({
+      where: { id: r.studentId },
+      select: {
+        id: true,
+        name: true,
+        cgpa: true,
+        activeBacklogs: true,
+        academicVerified: true,
+      },
     });
-    if (!drive) {
-      return NextResponse.json({ error: "Drive not found" }, { status: 404 });
-    }
+    if (!student) return jsonError("Student not found", 404);
 
-    const assessments = await prisma.assessmentResult.findMany({
-      where: { studentId },
-      orderBy: { takenAt: "desc" },
+    const data = await getSkillGapRows(r.studentId, driveId);
+    if (!data) return jsonError("Drive not found", 404);
+
+    const application = await prisma.application.findUnique({
+      where: { studentId_driveId: { studentId: r.studentId, driveId } },
+      include: { history: { orderBy: { createdAt: "asc" } } },
     });
-    const latestScores: Record<number, number> = {};
-    for (const a of assessments) {
-      if (latestScores[a.skillId] === undefined) {
-        latestScores[a.skillId] = a.score;
-      }
-    }
 
-    const claims = await prisma.studentSkill.findMany({ where: { studentId } });
-    const claimedLevels: Record<number, number> = {};
-    for (const c of claims) {
-      claimedLevels[c.skillId] = c.selfReportedLevel;
-    }
-
-    const rows = analyzeSkillGap(
-      drive.requirements.map((r) => ({
-        skillId: r.skillId,
-        skillName: r.skill.name,
-        requiredLevel: r.requiredLevel,
-      })),
-      latestScores,
-      claimedLevels
-    );
-
-    const readiness = computeReadiness(rows);
-
+    const { drive, rows } = data;
     return NextResponse.json({
-      student: { id: student.id, name: student.name },
-      drive: { id: drive.id, company: drive.company.name, jobRole: drive.jobRole },
+      student,
+      drive: {
+        id: drive.id,
+        company: drive.company.name,
+        jobRole: drive.jobRole,
+        details: drive.details,
+        ctcLpa: drive.ctcLpa,
+        location: drive.location,
+        lastDate: drive.lastDate,
+        status: drive.status,
+        minCgpa: drive.minCgpa,
+        maxActiveBacklogs: drive.maxActiveBacklogs,
+      },
+      eligibility: checkEligibility(student, drive),
       rows,
-      readiness,
+      readiness: computeReadiness(rows),
+      application,
     });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: "Could not analyze skill gap" }, { status: 500 });
+    return jsonError("Could not analyze skill gap", 500);
   }
 }

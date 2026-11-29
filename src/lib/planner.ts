@@ -2,7 +2,6 @@ import type { SkillGapRow } from "@/lib/skillGap";
 
 export type PlannedTask = { skillId: number | null; title: string };
 
-// Skill-specific practice wording. Add or change lines here.
 const PRACTICE_TASKS: Record<string, string> = {
   DSA: "Solve 10 DSA practice problems",
   React: "Build a small React project",
@@ -15,10 +14,7 @@ export function planTasks(rows: SkillGapRow[]): PlannedTask[] {
 
   for (const r of rows) {
     if (r.status === "gap") {
-      tasks.push({
-        skillId: r.skillId,
-        title: `Revise ${r.skillName} fundamentals`,
-      });
+      tasks.push({ skillId: r.skillId, title: `Revise ${r.skillName} fundamentals` });
       tasks.push({
         skillId: r.skillId,
         title:
@@ -27,14 +23,15 @@ export function planTasks(rows: SkillGapRow[]): PlannedTask[] {
       });
       tasks.push({
         skillId: r.skillId,
-        title: `Retake the ${r.skillName} assessment`,
+        title: `Retake the ${r.skillName} assessment with the placement cell`,
       });
     } else if (r.status === "unverified" || r.status === "no_evidence") {
       tasks.push({
         skillId: r.skillId,
-        title: `Take a ${r.skillName} assessment to show your level`,
+        title: `Add a certificate or project link as proof for ${r.skillName}`,
       });
     }
+    // "pending_review" and "met": nothing to do
   }
 
   if (rows.some((r) => r.status === "gap")) {
