@@ -5,17 +5,14 @@ import { isDuplicateError, jsonError, parseId, parseJson, text } from "@/lib/api
 import { checkEligibility } from "@/lib/eligibility";
 import type { ApplicationStatus } from "@/generated/prisma/enums";
 
-const VALID_STATUSES: ApplicationStatus[] = ["APPLIED", "SHORTLISTED", "REJECTED", "SELECTED"];
+const VALID_STATUSES: ApplicationStatus[] = [
+  "APPLIED", "UNDER_REVIEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED", "WITHDRAWN",
+];
 
 function isPastDeadline(lastDate: Date | null): boolean {
   if (!lastDate) return false;
   const deadline = new Date(lastDate);
-  if (
-    deadline.getUTCHours() === 0 &&
-    deadline.getUTCMinutes() === 0 &&
-    deadline.getUTCSeconds() === 0 &&
-    deadline.getUTCMilliseconds() === 0
-  ) {
+  if (deadline.getUTCHours() === 0 && deadline.getUTCMinutes() === 0 && deadline.getUTCSeconds() === 0) {
     deadline.setUTCHours(23, 59, 59, 999);
   }
   return Date.now() > deadline.getTime();
@@ -28,17 +25,12 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const rawDriveId = searchParams.get("driveId");
-    const driveId = rawDriveId !== null && rawDriveId !== "" ? parseId(rawDriveId) : null;
-    if (rawDriveId !== null && rawDriveId !== "" && !driveId) {
-      return jsonError("Valid driveId is required", 400);
-    }
+    const driveId = rawDriveId ? parseId(rawDriveId) : null;
+    if (rawDriveId && !driveId) return jsonError("Valid driveId is required", 400);
 
     const rawStatus = searchParams.get("status");
     let statusFilter: ApplicationStatus | undefined;
-    if (rawStatus !== null && rawStatus !== "") {
-      if (!VALID_STATUSES.includes(rawStatus as ApplicationStatus)) {
-        return jsonError("Invalid application status filter", 400);
-      }
+    if (rawStatus && VALID_STATUSES.includes(rawStatus as ApplicationStatus)) {
       statusFilter = rawStatus as ApplicationStatus;
     }
 
@@ -51,25 +43,15 @@ export async function GET(request: Request) {
         include: {
           student: {
             select: {
-              id: true,
-              name: true,
-              enrollmentNo: true,
-              branch: true,
-              year: true,
-              cgpa: true,
-              activeBacklogs: true,
-              academicVerified: true,
-              phone: true,
+              id: true, name: true, enrollmentNo: true, branch: true, year: true,
+              graduationYear: true, cgpa: true, tenthPercent: true, twelfthPercent: true,
+              activeBacklogs: true, academicVerified: true, phone: true,
               user: { select: { email: true } },
               resume: { select: { fileName: true, size: true } },
             },
           },
-          drive: {
-            include: { company: true },
-          },
-          history: {
-            orderBy: { createdAt: "asc" },
-          },
+          drive: { include: { company: true } },
+          history: { orderBy: { createdAt: "asc" } },
         },
         orderBy: { appliedAt: "desc" },
       });
@@ -102,9 +84,7 @@ export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) return jsonError("Please log in", 401);
-    if (user.role !== "STUDENT") {
-      return jsonError("Only students can submit applications", 403);
-    }
+    if (user.role !== "STUDENT") return jsonError("Only students can submit applications", 403);
 
     const r = await resolveStudentId(user, null);
     if ("error" in r) return jsonError(r.error, r.status);
@@ -118,22 +98,18 @@ export async function POST(request: Request) {
     const [student, drive] = await Promise.all([
       prisma.studentProfile.findUnique({
         where: { id: r.studentId },
-        select: { id: true, cgpa: true, activeBacklogs: true, academicVerified: true },
+        select: {
+          id: true, cgpa: true, tenthPercent: true, twelfthPercent: true,
+          activeBacklogs: true, academicVerified: true, branch: true, graduationYear: true,
+        },
       }),
-      prisma.recruitmentDrive.findUnique({
-        where: { id: driveId },
-        include: { company: true },
-      }),
+      prisma.recruitmentDrive.findUnique({ where: { id: driveId }, include: { company: true } }),
     ]);
 
     if (!student) return jsonError("Please create your profile first", 404);
     if (!drive) return jsonError("Drive not found", 404);
-    if (drive.status !== "open") {
-      return jsonError("This recruitment drive is closed", 409);
-    }
-    if (isPastDeadline(drive.lastDate)) {
-      return jsonError("The application deadline for this drive has passed", 409);
-    }
+    if (drive.status !== "ACTIVE") return jsonError("This recruitment drive is not accepting applications", 409);
+    if (isPastDeadline(drive.lastDate)) return jsonError("The application deadline for this drive has passed", 409);
 
     const eligibility = checkEligibility(student, drive);
     if (!eligibility.eligible) {
@@ -143,34 +119,20 @@ export async function POST(request: Request) {
     const existing = await prisma.application.findUnique({
       where: { studentId_driveId: { studentId: student.id, driveId } },
     });
-    if (existing) {
-      return jsonError("You have already applied to this drive", 409);
-    }
+    if (existing) return jsonError("You have already applied to this drive", 409);
 
     const created = await prisma.application.create({
       data: {
         studentId: student.id,
         driveId,
         status: "APPLIED",
-        history: {
-          create: {
-            status: "APPLIED",
-            note: "Application submitted by student",
-            changedById: user.id,
-          },
-        },
+        history: { create: { status: "APPLIED", note: "Application submitted by student", changedById: user.id } },
       },
-      include: {
-        drive: { include: { company: true } },
-        history: { orderBy: { createdAt: "asc" } },
-      },
+      include: { drive: { include: { company: true } }, history: { orderBy: { createdAt: "asc" } } },
     });
-
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
-    if (isDuplicateError(error)) {
-      return jsonError("You have already applied to this drive", 409);
-    }
+    if (isDuplicateError(error)) return jsonError("You have already applied to this drive", 409);
     console.error(error);
     return jsonError("Could not submit application", 500);
   }
@@ -180,60 +142,59 @@ export async function PATCH(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) return jsonError("Please log in", 401);
-    if (user.role !== "ADMIN") {
-      return jsonError("Only the placement cell can update application status", 403);
-    }
 
     const body = await parseJson(request);
     if (!body) return jsonError("Invalid request body", 400);
 
     const applicationId = parseId(body.applicationId);
-    const status = body.status;
-    const note = text(body.note);
-
     if (!applicationId) return jsonError("Valid applicationId is required", 400);
-    if (typeof status !== "string" || !VALID_STATUSES.includes(status as ApplicationStatus)) {
-      return jsonError("Status must be APPLIED, SHORTLISTED, REJECTED, or SELECTED", 400);
-    }
-    if (note.length > 300) {
-      return jsonError("Note is too long (max 300 characters)", 400);
-    }
 
-    const existing = await prisma.application.findUnique({
-      where: { id: applicationId },
-    });
+    const existing = await prisma.application.findUnique({ where: { id: applicationId } });
     if (!existing) return jsonError("Application not found", 404);
 
+    // Students can only withdraw their own application
+    if (user.role === "STUDENT") {
+      const r = await resolveStudentId(user, null);
+      if ("error" in r) return jsonError(r.error, r.status);
+      if (existing.studentId !== r.studentId) return jsonError("Not allowed", 403);
+      if (body.status !== "WITHDRAWN") return jsonError("Students can only withdraw applications", 403);
+      if (!["APPLIED", "UNDER_REVIEW"].includes(existing.status)) {
+        return jsonError("You can only withdraw applications that are Applied or Under Review", 409);
+      }
+    } else if (user.role !== "ADMIN") {
+      return jsonError("Not authorized", 403);
+    }
+
+    const status = body.status as string;
+    if (!VALID_STATUSES.includes(status as ApplicationStatus)) {
+      return jsonError("Invalid application status", 400);
+    }
+    const note = text(body.note);
+    if (note.length > 500) return jsonError("Note is too long (max 500 characters)", 400);
+
     const updated = await prisma.$transaction(async (tx) => {
-      const app = await tx.application.update({
+      await tx.application.update({
         where: { id: applicationId },
         data: {
           status: status as ApplicationStatus,
-          adminNote: note === "" ? existing.adminNote : note,
+          adminNote: note || existing.adminNote,
         },
       });
       await tx.applicationHistory.create({
         data: {
           applicationId,
           status: status as ApplicationStatus,
-          note: note === "" ? null : note,
+          note: note || null,
           changedById: user.id,
         },
       });
       return tx.application.findUnique({
-        where: { id: app.id },
+        where: { id: applicationId },
         include: {
           student: {
             select: {
-              id: true,
-              name: true,
-              enrollmentNo: true,
-              branch: true,
-              year: true,
-              cgpa: true,
-              activeBacklogs: true,
-              academicVerified: true,
-              phone: true,
+              id: true, name: true, enrollmentNo: true, branch: true, year: true,
+              cgpa: true, activeBacklogs: true, academicVerified: true, phone: true,
               user: { select: { email: true } },
               resume: { select: { fileName: true, size: true } },
             },
@@ -243,7 +204,6 @@ export async function PATCH(request: Request) {
         },
       });
     });
-
     return NextResponse.json(updated);
   } catch (error) {
     console.error(error);

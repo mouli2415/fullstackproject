@@ -8,13 +8,35 @@ type Result = {
   driveId: number;
   company: string;
   jobRole: string;
+  jobType: string | null;
+  workMode: string | null;
   ctcLpa: number | null;
   location: string | null;
   lastDate: string | null;
   status: string;
   minCgpa: number;
   maxActiveBacklogs: number;
+  eligibleBranches: string[];
   eligibility: { status: string; reasons: string[] };
+  applicationStatus: string | null;
+};
+
+const DRIVE_BADGE: Record<string, { tone: "green" | "blue" | "gray" | "yellow"; label: string }> = {
+  ACTIVE: { tone: "green", label: "Active" },
+  UPCOMING: { tone: "blue", label: "Upcoming" },
+  CLOSED: { tone: "gray", label: "Closed" },
+  COMPLETED: { tone: "gray", label: "Completed" },
+  DRAFT: { tone: "yellow", label: "Draft" },
+};
+
+const APP_BADGE: Record<string, { tone: "blue" | "yellow" | "red" | "green" | "gray"; label: string }> = {
+  APPLIED: { tone: "blue", label: "Applied" },
+  UNDER_REVIEW: { tone: "yellow", label: "Under Review" },
+  SHORTLISTED: { tone: "yellow", label: "Shortlisted" },
+  INTERVIEW: { tone: "blue", label: "Interview" },
+  SELECTED: { tone: "green", label: "Selected" },
+  REJECTED: { tone: "red", label: "Rejected" },
+  WITHDRAWN: { tone: "gray", label: "Withdrawn" },
 };
 
 export default function CompaniesPage() {
@@ -22,7 +44,8 @@ export default function CompaniesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "open" | "eligible">("all");
+  const [filter, setFilter] = useState<"all" | "active" | "eligible">("all");
+  const [appFilter, setAppFilter] = useState<"all" | "applied" | "not_applied">("all");
 
   useEffect(() => {
     async function load() {
@@ -33,7 +56,8 @@ export default function CompaniesPage() {
           setError(data.error || "Could not load companies");
           return;
         }
-        setResults(data.results);
+        // Hide DRAFT drives from student view
+        setResults((data.results as Result[]).filter((r) => r.status !== "DRAFT"));
       } catch {
         setError("Could not reach the server");
       } finally {
@@ -56,8 +80,10 @@ export default function CompaniesPage() {
   }
 
   const filtered = results.filter((r) => {
-    if (filter === "open" && r.status !== "open") return false;
+    if (filter === "active" && r.status !== "ACTIVE") return false;
     if (filter === "eligible" && r.eligibility.status !== "eligible") return false;
+    if (appFilter === "applied" && !r.applicationStatus) return false;
+    if (appFilter === "not_applied" && r.applicationStatus) return false;
     if (query.trim() !== "") {
       const q = query.trim().toLowerCase();
       return (
@@ -72,58 +98,82 @@ export default function CompaniesPage() {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Companies</h1>
+        <div>
+          <h1 className="text-2xl font-bold">Companies & Drives</h1>
+          <p className="text-sm text-gray-500">{results.length} published recruitment drives</p>
+        </div>
         {results.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search company or role..."
+              placeholder="Search company, role, location..."
               className="rounded border bg-white px-3 py-1.5 text-sm"
             />
             <select
               value={filter}
-              onChange={(e) => setFilter(e.target.value as "all" | "open" | "eligible")}
+              onChange={(e) => setFilter(e.target.value as "all" | "active" | "eligible")}
               className="rounded border bg-white px-3 py-1.5 text-sm"
             >
               <option value="all">All drives</option>
-              <option value="open">Open only</option>
+              <option value="active">Active only</option>
               <option value="eligible">Eligible only</option>
+            </select>
+            <select
+              value={appFilter}
+              onChange={(e) => setAppFilter(e.target.value as "all" | "applied" | "not_applied")}
+              className="rounded border bg-white px-3 py-1.5 text-sm"
+            >
+              <option value="all">All application statuses</option>
+              <option value="applied">Applied</option>
+              <option value="not_applied">Not applied</option>
             </select>
           </div>
         )}
       </div>
 
       {results.length === 0 ? (
-        <p className="mt-4 text-gray-500">No drives have been added yet.</p>
+        <p className="mt-4 text-gray-500">No drives have been published yet.</p>
       ) : filtered.length === 0 ? (
         <p className="mt-4 text-gray-500">No matching drives found.</p>
       ) : (
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {filtered.map((r) => {
-            const badge = ELIGIBILITY_BADGE[r.eligibility.status];
+            const eBadge = ELIGIBILITY_BADGE[r.eligibility.status] ?? { tone: "gray" as const, text: r.eligibility.status };
+            const dBadge = DRIVE_BADGE[r.status] ?? { tone: "gray" as const, label: r.status };
+            const aBadge = r.applicationStatus ? APP_BADGE[r.applicationStatus] : null;
+
             return (
               <div key={r.driveId} className="rounded-lg border bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-lg font-semibold">{r.company}</p>
-                    <p className="text-sm text-gray-500">{r.jobRole}</p>
+                    <p className="text-sm text-gray-600">{r.jobRole}</p>
+                    {(r.jobType || r.workMode) && (
+                      <p className="mt-0.5 text-xs text-gray-500">
+                        {[r.jobType, r.workMode].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
                   </div>
-                  <Badge tone={r.status === "open" ? "green" : "gray"}>
-                    {r.status === "open" ? "Open" : "Closed"}
-                  </Badge>
+                  <Badge tone={dBadge.tone}>{dBadge.label}</Badge>
                 </div>
                 <div className="mt-3 text-sm text-gray-600">
                   <p>Package: {r.ctcLpa !== null ? `${r.ctcLpa} LPA` : "Not announced"}</p>
                   <p>Location: {r.location ?? "Not specified"}</p>
-                  <p>Last date: {r.lastDate ? new Date(r.lastDate).toLocaleDateString() : "Not specified"}</p>
-                  <p>Requires CGPA {r.minCgpa}+ and at most {r.maxActiveBacklogs} active backlog(s)</p>
+                  <p>Deadline: {r.lastDate ? new Date(r.lastDate).toLocaleDateString() : "Not specified"}</p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Min CGPA {r.minCgpa}+ · Max {r.maxActiveBacklogs} backlog(s)
+                    {r.eligibleBranches.length > 0 ? ` · ${r.eligibleBranches.join(", ")}` : ""}
+                  </p>
                 </div>
-                <div className="mt-4 flex items-center justify-between">
-                  <Badge tone={badge.tone}>{badge.text}</Badge>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                  <div className="flex flex-wrap gap-2">
+                    <Badge tone={eBadge.tone}>{eBadge.text}</Badge>
+                    {aBadge && <Badge tone={aBadge.tone}>{aBadge.label}</Badge>}
+                  </div>
                   <Link href={`/student/companies/${r.driveId}`} className="text-sm font-medium text-blue-600 hover:underline">
-                    View details
+                    View details →
                   </Link>
                 </div>
               </div>

@@ -17,33 +17,74 @@ type Row = {
   claimedLevel: number | null;
   status: string;
 };
+
+type ApplicationStatus =
+  | "APPLIED"
+  | "UNDER_REVIEW"
+  | "SHORTLISTED"
+  | "INTERVIEW"
+  | "SELECTED"
+  | "REJECTED"
+  | "WITHDRAWN";
+
 type ApplicationInfo = {
   id: number;
-  status: "APPLIED" | "SHORTLISTED" | "REJECTED" | "SELECTED";
+  status: ApplicationStatus;
   adminNote: string | null;
   appliedAt: string;
-  history: { id: number; status: string; note: string | null; createdAt: string }[];
+  history: { id: number; status: ApplicationStatus; note: string | null; createdAt: string }[];
 };
 
 type Detail = {
   drive: {
     id: number;
     company: string;
+    companyWebsite: string | null;
+    companyLocation: string | null;
+    companyIndustry: string | null;
     jobRole: string;
+    jobType: string | null;
+    workMode: string | null;
     details: string | null;
     ctcLpa: number | null;
     location: string | null;
+    openDate: string | null;
     lastDate: string | null;
+    driveDate: string | null;
+    vacancies: number | null;
     status: string;
     minCgpa: number;
     maxActiveBacklogs: number;
+    minTenthPercent: number | null;
+    minTwelfthPercent: number | null;
+    eligibleBranches: string[];
+    eligibleGradYears: number[];
   };
   eligibility: { status: string; reasons: string[] };
   rows: Row[];
   readiness: { score: number | null; band: string; message: string };
   application: ApplicationInfo | null;
 };
+
 type Task = { id: number; title: string; status: string; completedAt: string | null };
+
+const APP_BADGE: Record<ApplicationStatus, { tone: "blue" | "yellow" | "red" | "green" | "gray"; text: string }> = {
+  APPLIED: { tone: "blue", text: "Applied" },
+  UNDER_REVIEW: { tone: "yellow", text: "Under Review" },
+  SHORTLISTED: { tone: "yellow", text: "Shortlisted" },
+  INTERVIEW: { tone: "blue", text: "Interview" },
+  SELECTED: { tone: "green", text: "Selected" },
+  REJECTED: { tone: "red", text: "Rejected" },
+  WITHDRAWN: { tone: "gray", text: "Withdrawn" },
+};
+
+const DRIVE_BADGE: Record<string, { tone: "green" | "blue" | "gray" | "yellow"; label: string }> = {
+  ACTIVE: { tone: "green", label: "Active" },
+  UPCOMING: { tone: "blue", label: "Upcoming" },
+  CLOSED: { tone: "gray", label: "Closed" },
+  COMPLETED: { tone: "gray", label: "Completed" },
+  DRAFT: { tone: "yellow", label: "Draft" },
+};
 
 export default function DriveDetailPage() {
   const params = useParams<{ id: string }>();
@@ -57,51 +98,42 @@ export default function DriveDetailPage() {
   const [generating, setGenerating] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
   const [applying, setApplying] = useState(false);
-
+  const [withdrawing, setWithdrawing] = useState(false);
 
   useEffect(() => {
-  let cancelled = false;
+    let cancelled = false;
 
-  async function fetchDriveDetails() {
-    try {
-      const [d, t] = await Promise.all([
-        fetch(`/api/skill-gap?driveId=${driveId}`),
-        fetch(`/api/tasks?driveId=${driveId}`),
-      ]);
+    async function fetchDriveDetails() {
+      try {
+        const [d, t] = await Promise.all([
+          fetch(`/api/skill-gap?driveId=${driveId}`),
+          fetch(`/api/tasks?driveId=${driveId}`),
+        ]);
 
-      const dData = await d.json();
+        const dData = await d.json();
 
-      if (!d.ok) {
-        if (!cancelled) {
-          setError(dData.error || "Could not load this drive");
+        if (!d.ok) {
+          if (!cancelled) setError(dData.error || "Could not load this drive");
+          return;
         }
-        return;
-      }
 
-      const tasksData = t.ok ? await t.json() : [];
+        const tasksData = t.ok ? await t.json() : [];
 
-      if (!cancelled) {
-        setDetail(dData);
-        setTasks(tasksData);
-        setError("");
-      }
-    } catch {
-      if (!cancelled) {
-        setError("Could not reach the server");
-      }
-    } finally {
-      if (!cancelled) {
-        setLoading(false);
+        if (!cancelled) {
+          setDetail(dData);
+          setTasks(tasksData);
+          setError("");
+        }
+      } catch {
+        if (!cancelled) setError("Could not reach the server");
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
-  }
 
-  fetchDriveDetails();
-
-  return () => {
-    cancelled = true;
-  };
-}, [driveId]);
+    fetchDriveDetails();
+    return () => { cancelled = true; };
+  }, [driveId]);
 
   async function applyToDrive() {
     setError("");
@@ -124,6 +156,32 @@ export default function DriveDetailPage() {
       setError("Could not reach the server");
     } finally {
       setApplying(false);
+    }
+  }
+
+  async function withdrawApplication() {
+    if (!detail?.application) return;
+    if (!window.confirm("Are you sure you want to withdraw your application?")) return;
+    setError("");
+    setMessage("");
+    setWithdrawing(true);
+    try {
+      const response = await fetch("/api/applications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ applicationId: detail.application.id, status: "WITHDRAWN" }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "Could not withdraw application");
+        return;
+      }
+      setDetail((prev) => (prev ? { ...prev, application: data } : prev));
+      setMessage("Application withdrawn.");
+    } catch {
+      setError("Could not reach the server");
+    } finally {
+      setWithdrawing(false);
     }
   }
 
@@ -192,36 +250,53 @@ export default function DriveDetailPage() {
   }
 
   const { drive, eligibility, rows, readiness, application } = detail;
-  const eBadge = ELIGIBILITY_BADGE[eligibility.status];
+  const eBadge = ELIGIBILITY_BADGE[eligibility.status] ?? { tone: "gray" as const, text: eligibility.status };
+  const dBadge = DRIVE_BADGE[drive.status] ?? { tone: "gray" as const, label: drive.status };
   const done = tasks.filter((t) => t.status === "done").length;
-
-  const APP_BADGE: Record<ApplicationInfo["status"], { tone: "blue" | "yellow" | "red" | "green"; text: string }> = {
-    APPLIED: { tone: "blue", text: "Applied" },
-    SHORTLISTED: { tone: "yellow", text: "Shortlisted" },
-    REJECTED: { tone: "red", text: "Rejected" },
-    SELECTED: { tone: "green", text: "Selected" },
-  };
 
   return (
     <div className="max-w-4xl">
-      <Link href="/student/companies" className="text-sm text-blue-600">← Back to companies</Link>
+      <Link href="/student/companies" className="text-sm text-blue-600 hover:underline">← Back to companies</Link>
 
       <div className="mt-3 rounded-lg border bg-white p-6 shadow-sm">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h1 className="text-2xl font-bold">{drive.company}</h1>
-            <p className="text-gray-500">{drive.jobRole}</p>
+            <p className="text-gray-600 font-medium">{drive.jobRole}</p>
+            {(drive.companyIndustry || drive.jobType || drive.workMode) && (
+              <p className="mt-1 text-xs text-gray-500">
+                {[drive.companyIndustry, drive.jobType, drive.workMode].filter(Boolean).join(" · ")}
+              </p>
+            )}
           </div>
-          <Badge tone={drive.status === "open" ? "green" : "gray"}>
-            {drive.status === "open" ? "Open" : "Closed"}
-          </Badge>
+          <Badge tone={dBadge.tone}>{dBadge.label}</Badge>
         </div>
-        <div className="mt-3 text-sm text-gray-600">
-          <p>Package: {drive.ctcLpa !== null ? `${drive.ctcLpa} LPA` : "Not announced"}</p>
-          <p>Location: {drive.location ?? "Not specified"}</p>
-          <p>Last date: {drive.lastDate ? new Date(drive.lastDate).toLocaleDateString() : "Not specified"}</p>
-          {drive.details && <p className="mt-2">{drive.details}</p>}
+
+        <div className="mt-4 grid gap-2 text-sm text-gray-600 sm:grid-cols-2">
+          <p><span className="font-medium text-gray-700">Package:</span> {drive.ctcLpa !== null ? `${drive.ctcLpa} LPA` : "Not announced"}</p>
+          <p><span className="font-medium text-gray-700">Location:</span> {drive.location ?? "Not specified"}</p>
+          <p><span className="font-medium text-gray-700">Vacancies:</span> {drive.vacancies ?? "Not specified"}</p>
+          <p><span className="font-medium text-gray-700">Application Deadline:</span> {drive.lastDate ? new Date(drive.lastDate).toLocaleDateString() : "Not specified"}</p>
+          {drive.driveDate && (
+            <p><span className="font-medium text-gray-700">Drive Date:</span> {new Date(drive.driveDate).toLocaleDateString()}</p>
+          )}
+          {drive.companyWebsite && (
+            <p>
+              <span className="font-medium text-gray-700">Website:</span>{" "}
+              <a href={drive.companyWebsite} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                {drive.companyWebsite}
+              </a>
+            </p>
+          )}
         </div>
+
+        {drive.details && (
+          <div className="mt-4 rounded bg-gray-50 p-3 text-sm text-gray-700">
+            <p className="font-medium text-gray-800 mb-1">Job Description</p>
+            <p className="whitespace-pre-line">{drive.details}</p>
+          </div>
+        )}
+
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           {application ? (
             <div className="flex flex-wrap items-center gap-3">
@@ -234,6 +309,15 @@ export default function DriveDetailPage() {
               {application.adminNote && (
                 <span className="text-xs text-gray-600">Note: {application.adminNote}</span>
               )}
+              {["APPLIED", "UNDER_REVIEW"].includes(application.status) && (
+                <button
+                  onClick={withdrawApplication}
+                  disabled={withdrawing}
+                  className="rounded border border-red-200 px-3 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                >
+                  {withdrawing ? "Withdrawing..." : "Withdraw"}
+                </button>
+              )}
               <Link href="/student/applications" className="text-xs font-medium text-blue-600 hover:underline">
                 View all applications →
               </Link>
@@ -242,13 +326,13 @@ export default function DriveDetailPage() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={applyToDrive}
-                disabled={applying || drive.status !== "open" || eligibility.status !== "eligible"}
+                disabled={applying || drive.status !== "ACTIVE" || eligibility.status !== "eligible"}
                 className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {applying ? "Applying..." : "Apply for this drive"}
               </button>
-              {drive.status !== "open" ? (
-                <span className="text-xs text-gray-500">This drive is closed.</span>
+              {drive.status !== "ACTIVE" ? (
+                <span className="text-xs text-gray-500">This drive is not currently accepting applications ({drive.status}).</span>
               ) : eligibility.status !== "eligible" ? (
                 <span className="text-xs text-gray-500">
                   Only eligible students with verified academics can apply.
@@ -267,11 +351,20 @@ export default function DriveDetailPage() {
           <h2 className="font-semibold">1. Am I eligible?</h2>
           <Badge tone={eBadge.tone}>{eBadge.text}</Badge>
         </div>
-        <p className="mt-2 text-sm text-gray-600">
-          Requires CGPA {drive.minCgpa}+ and at most {drive.maxActiveBacklogs} active backlog(s).
-        </p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-600">
+          <span>Min CGPA: <strong>{drive.minCgpa}+</strong></span>
+          <span>Max Backlogs: <strong>{drive.maxActiveBacklogs}</strong></span>
+          {drive.minTenthPercent !== null && <span>Min 10th: <strong>{drive.minTenthPercent}%</strong></span>}
+          {drive.minTwelfthPercent !== null && <span>Min 12th: <strong>{drive.minTwelfthPercent}%</strong></span>}
+          {drive.eligibleBranches.length > 0 && (
+            <span>Branches: <strong>{drive.eligibleBranches.join(", ")}</strong></span>
+          )}
+          {drive.eligibleGradYears.length > 0 && (
+            <span>Grad Years: <strong>{drive.eligibleGradYears.join(", ")}</strong></span>
+          )}
+        </div>
         {eligibility.reasons.length > 0 && (
-          <ul className="mt-2 list-disc pl-5 text-sm text-red-600">
+          <ul className="mt-3 list-disc pl-5 text-sm text-red-600">
             {eligibility.reasons.map((r, i) => (
               <li key={i}>{r}</li>
             ))}
@@ -311,7 +404,7 @@ export default function DriveDetailPage() {
               </thead>
               <tbody>
                 {rows.map((r) => {
-                  const b = GAP_BADGE[r.status];
+                  const b = GAP_BADGE[r.status] ?? { tone: "gray" as const, text: r.status };
                   return (
                     <tr key={r.skillId} className="border-t">
                       <td className="px-4 py-2 font-medium">{r.skillName}</td>
@@ -321,7 +414,7 @@ export default function DriveDetailPage() {
                           ? `${levelLabel(r.provenLevel)} (${r.evidence === "assessment" ? `assessment ${r.latestScore}` : "verified proof"})`
                           : "No verified evidence"}
                       </td>
-                      <td className="px-4 py-2">{r.claimedLevel !== null ? levelLabel(r.claimedLevel) : "-"}</td>
+                      <td className="px-4 py-2">{r.claimedLevel !== null ? levelLabel(r.claimedLevel) : "—"}</td>
                       <td className="px-4 py-2"><Badge tone={b.tone}>{b.text}</Badge></td>
                     </tr>
                   );
@@ -338,7 +431,7 @@ export default function DriveDetailPage() {
           <button
             onClick={generatePlan}
             disabled={generating || rows.length === 0}
-            className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-50"
+            className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {generating ? "Generating..." : "Generate / refresh plan"}
           </button>

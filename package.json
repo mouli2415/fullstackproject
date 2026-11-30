@@ -12,7 +12,8 @@
     "build": "prisma generate && next build --webpack",
     "postinstall": "prisma generate",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

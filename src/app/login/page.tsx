@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, getDashboardPath } from "@/lib/auth";
 import LoginForm from "./LoginForm";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +10,13 @@ export default async function LoginPage({
   searchParams: Promise<{ as?: string }>;
 }) {
   const user = await getCurrentUser();
-  if (user) redirect(user.role === "ADMIN" ? "/admin" : "/student");
+  if (user) redirect(getDashboardPath(user.role));
 
   const { as } = await searchParams;
-  return <LoginForm adminMode={as === "admin"} />;
+  const portalHint =
+    as === "admin" || as === "recruiter" || as === "faculty" || as === "student"
+      ? as
+      : "student";
+
+  return <LoginForm initialPortal={portalHint} />;
 }

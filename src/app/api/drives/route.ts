@@ -4,56 +4,72 @@ import { getCurrentUser } from "@/lib/auth";
 import { jsonError, parseFiniteNumber, parseId, parseJson, text } from "@/lib/api";
 
 function validateDriveFields(body: Record<string, unknown>) {
-  const companyName = text(body.companyName);
+  const companyId = parseId(body.companyId);
   const jobRole = text(body.jobRole);
-  const details = text(body.details);
-  const location = text(body.location);
   const minCgpa = parseFiniteNumber(body.minCgpa);
   const maxActiveBacklogs = parseFiniteNumber(body.maxActiveBacklogs);
 
-  if (companyName === "" || companyName.length > 100) {
-    return { error: "Company name is required (max 100 characters)" } as const;
-  }
-  if (jobRole === "" || jobRole.length > 100) {
-    return { error: "Job role is required (max 100 characters)" } as const;
-  }
-  if (details.length > 1000) return { error: "Details are too long" } as const;
-  if (location.length > 100) return { error: "Location is too long" } as const;
-  if (minCgpa === null || minCgpa < 0 || minCgpa > 10) {
-    return { error: "Minimum CGPA must be between 0 and 10" } as const;
-  }
-  if (
-    maxActiveBacklogs === null ||
-    !Number.isInteger(maxActiveBacklogs) ||
-    maxActiveBacklogs < 0 ||
-    maxActiveBacklogs > 60
-  ) {
+  if (!companyId) return { error: "Valid companyId is required" } as const;
+  if (jobRole === "" || jobRole.length > 100) return { error: "Job role is required (max 100 characters)" } as const;
+  if (minCgpa === null || minCgpa < 0 || minCgpa > 10) return { error: "Minimum CGPA must be between 0 and 10" } as const;
+  if (maxActiveBacklogs === null || !Number.isInteger(maxActiveBacklogs) || maxActiveBacklogs < 0 || maxActiveBacklogs > 60) {
     return { error: "Max backlogs must be a whole number between 0 and 60" } as const;
   }
 
   let ctcLpa: number | null = null;
   if (body.ctcLpa !== undefined && body.ctcLpa !== null && String(body.ctcLpa).trim() !== "") {
     ctcLpa = parseFiniteNumber(body.ctcLpa);
-    if (ctcLpa === null || ctcLpa < 0 || ctcLpa > 500) {
-      return { error: "Package (LPA) must be between 0 and 500" } as const;
-    }
+    if (ctcLpa === null || ctcLpa < 0 || ctcLpa > 500) return { error: "Package (LPA) must be between 0 and 500" } as const;
   }
 
   let lastDate: Date | null = null;
-  if (body.lastDate !== undefined && body.lastDate !== null && String(body.lastDate).trim() !== "") {
+  if (body.lastDate && String(body.lastDate).trim()) {
     lastDate = new Date(String(body.lastDate));
     if (isNaN(lastDate.getTime())) return { error: "Last date is not valid" } as const;
   }
 
+  let openDate: Date | null = null;
+  if (body.openDate && String(body.openDate).trim()) {
+    openDate = new Date(String(body.openDate));
+    if (isNaN(openDate.getTime())) return { error: "Open date is not valid" } as const;
+  }
+
+  let driveDate: Date | null = null;
+  if (body.driveDate && String(body.driveDate).trim()) {
+    driveDate = new Date(String(body.driveDate));
+    if (isNaN(driveDate.getTime())) return { error: "Drive date is not valid" } as const;
+  }
+
+  const vacancies = body.vacancies ? parseId(body.vacancies) : null;
+  const minTenthPercent = body.minTenthPercent ? parseFiniteNumber(body.minTenthPercent) : null;
+  const minTwelfthPercent = body.minTwelfthPercent ? parseFiniteNumber(body.minTwelfthPercent) : null;
+
+  const eligibleBranches = Array.isArray(body.eligibleBranches) ? (body.eligibleBranches as string[]) : [];
+  const eligibleGradYears = Array.isArray(body.eligibleGradYears) ? (body.eligibleGradYears as number[]) : [];
+
+  const allowedStatuses = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+  const status = text(body.status) || "ACTIVE";
+  if (!allowedStatuses.includes(status)) return { error: "Invalid drive status" } as const;
+
   return {
-    companyName,
+    companyId,
     jobRole,
+    jobType: text(body.jobType) || "Full-time",
+    workMode: text(body.workMode) || "On-site",
     minCgpa,
     maxActiveBacklogs,
-    details: details === "" ? null : details,
+    details: text(body.details) || null,
     ctcLpa,
-    location: location === "" ? null : location,
+    location: text(body.location) || null,
     lastDate,
+    openDate,
+    driveDate,
+    vacancies,
+    minTenthPercent,
+    minTwelfthPercent,
+    eligibleBranches,
+    eligibleGradYears,
+    status,
   } as const;
 }
 
@@ -63,7 +79,7 @@ export async function GET() {
     if (!user) return jsonError("Please log in", 401);
 
     const drives = await prisma.recruitmentDrive.findMany({
-      include: { company: true },
+      include: { company: true, _count: { select: { applications: true } } },
       orderBy: { createdAt: "desc" },
     });
     return NextResponse.json(drives);
@@ -85,23 +101,29 @@ export async function POST(request: Request) {
     const fields = validateDriveFields(body);
     if ("error" in fields) return jsonError(fields.error ?? "Invalid drive data", 400);
 
-    // Same company with different capital letters is treated as the same company
-    const existing = await prisma.company.findFirst({
-      where: { name: { equals: fields.companyName, mode: "insensitive" } },
-    });
+    const company = await prisma.company.findUnique({ where: { id: fields.companyId } });
+    if (!company) return jsonError("Company not found", 404);
 
     const drive = await prisma.recruitmentDrive.create({
       data: {
+        companyId: fields.companyId,
         jobRole: fields.jobRole,
+        jobType: fields.jobType,
+        workMode: fields.workMode,
         minCgpa: fields.minCgpa,
         maxActiveBacklogs: fields.maxActiveBacklogs,
         details: fields.details,
         ctcLpa: fields.ctcLpa,
         location: fields.location,
         lastDate: fields.lastDate,
-        company: existing
-          ? { connect: { id: existing.id } }
-          : { create: { name: fields.companyName } },
+        openDate: fields.openDate,
+        driveDate: fields.driveDate,
+        vacancies: fields.vacancies,
+        minTenthPercent: fields.minTenthPercent,
+        minTwelfthPercent: fields.minTwelfthPercent,
+        eligibleBranches: fields.eligibleBranches,
+        eligibleGradYears: fields.eligibleGradYears,
+        status: fields.status,
       },
       include: { company: true },
     });
@@ -112,7 +134,6 @@ export async function POST(request: Request) {
   }
 }
 
-// Placement cell opens/closes a drive or updates its details.
 export async function PATCH(request: Request) {
   try {
     const user = await getCurrentUser();
@@ -130,13 +151,11 @@ export async function PATCH(request: Request) {
 
     // Status-only update
     if (body.status !== undefined && body.jobRole === undefined) {
-      const status = body.status;
-      if (status !== "open" && status !== "closed") {
-        return jsonError("Status must be open or closed", 400);
-      }
+      const allowedStatuses = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+      if (!allowedStatuses.includes(String(body.status))) return jsonError("Invalid status", 400);
       const updated = await prisma.recruitmentDrive.update({
         where: { id: driveId },
-        data: { status },
+        data: { status: String(body.status) },
         include: { company: true },
       });
       return NextResponse.json(updated);
@@ -145,32 +164,30 @@ export async function PATCH(request: Request) {
     const fields = validateDriveFields(body);
     if ("error" in fields) return jsonError(fields.error ?? "Invalid drive data", 400);
 
-    let status = existing.status;
-    if (body.status !== undefined) {
-      if (body.status !== "open" && body.status !== "closed") {
-        return jsonError("Status must be open or closed", 400);
-      }
-      status = body.status;
-    }
-
-    const company = await prisma.company.findFirst({
-      where: { name: { equals: fields.companyName, mode: "insensitive" } },
-    });
+    const company = await prisma.company.findUnique({ where: { id: fields.companyId } });
+    if (!company) return jsonError("Company not found", 404);
 
     const updated = await prisma.recruitmentDrive.update({
       where: { id: driveId },
       data: {
+        companyId: fields.companyId,
         jobRole: fields.jobRole,
+        jobType: fields.jobType,
+        workMode: fields.workMode,
         minCgpa: fields.minCgpa,
         maxActiveBacklogs: fields.maxActiveBacklogs,
         details: fields.details,
         ctcLpa: fields.ctcLpa,
         location: fields.location,
         lastDate: fields.lastDate,
-        status,
-        company: company
-          ? { connect: { id: company.id } }
-          : { create: { name: fields.companyName } },
+        openDate: fields.openDate,
+        driveDate: fields.driveDate,
+        vacancies: fields.vacancies,
+        minTenthPercent: fields.minTenthPercent,
+        minTwelfthPercent: fields.minTwelfthPercent,
+        eligibleBranches: fields.eligibleBranches,
+        eligibleGradYears: fields.eligibleGradYears,
+        status: fields.status,
       },
       include: { company: true },
     });
@@ -196,9 +213,8 @@ export async function DELETE(request: Request) {
       include: { _count: { select: { applications: true } } },
     });
     if (!existing) return jsonError("Drive not found", 404);
-    if (existing._count.applications > 0) {
+    if (existing._count.applications > 0)
       return jsonError("Cannot delete a drive that has student applications. Close the drive instead.", 409);
-    }
 
     await prisma.$transaction([
       prisma.preparationTask.deleteMany({ where: { driveId } }),

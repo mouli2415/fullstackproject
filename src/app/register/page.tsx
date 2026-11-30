@@ -1,12 +1,20 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, getDashboardPath } from "@/lib/auth";
 import RegisterForm from "./RegisterForm";
 
 export const dynamic = "force-dynamic";
 
-export default async function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ role?: string }>;
+}) {
   const user = await getCurrentUser();
-  if (user) redirect(user.role === "ADMIN" ? "/admin" : "/student");
+  if (user) redirect(getDashboardPath(user.role));
 
-  return <RegisterForm />;
+  const { role } = await searchParams;
+  const initialRole =
+    role === "recruiter" || role === "faculty" || role === "student" ? role : "student";
+
+  return <RegisterForm initialRole={initialRole} />;
 }

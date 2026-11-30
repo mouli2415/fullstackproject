@@ -2,33 +2,129 @@ import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/session";
 import { parseId } from "@/lib/api";
 
+export type UserRole = "STUDENT" | "ADMIN" | "RECRUITER" | "FACULTY";
+export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
+
 export type CurrentUser = {
   id: number;
   email: string;
-  role: "STUDENT" | "ADMIN";
+  role: UserRole;
+  isActive: boolean;
+  approvalStatus: ApprovalStatus;
+  recruiterProfile: {
+    id: number;
+    companyId: number;
+    name: string;
+    approvalStatus: ApprovalStatus;
+  } | null;
+  facultyProfile: {
+    id: number;
+    department: string;
+    name: string;
+    approvalStatus: ApprovalStatus;
+  } | null;
 };
+
+export function getDashboardPath(role: UserRole): string {
+  switch (role) {
+    case "ADMIN":
+      return "/admin";
+    case "RECRUITER":
+      return "/recruiter";
+    case "FACULTY":
+      return "/faculty";
+    default:
+      return "/student";
+  }
+}
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const session = await getSession();
   if (!session) {
     return null;
   }
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, email: true, role: true },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      isActive: true,
+      approvalStatus: true,
+      recruiterProfile: {
+        select: { id: true, companyId: true, name: true, approvalStatus: true },
+      },
+      facultyProfile: {
+        select: { id: true, department: true, name: true, approvalStatus: true },
+      },
+    },
   });
+
+  if (!user || !user.isActive || user.approvalStatus !== "APPROVED") {
+    return null;
+  }
+  if (user.role === "RECRUITER" && (!user.recruiterProfile || user.recruiterProfile.approvalStatus !== "APPROVED")) {
+    return null;
+  }
+  if (user.role === "FACULTY" && (!user.facultyProfile || user.facultyProfile.approvalStatus !== "APPROVED")) {
+    return null;
+  }
+
+  return user;
 }
 
-// Admin: any student. Student: only their own profile.
-export async function canAccessStudent(user: CurrentUser, studentId: number) {
+export async function canAccessStudent(user: CurrentUser, studentId: number): Promise<boolean> {
   if (user.role === "ADMIN") {
     return true;
   }
-  const profile = await prisma.studentProfile.findUnique({
-    where: { id: studentId },
-    select: { userId: true },
-  });
-  return profile !== null && profile.userId === user.id;
+
+  if (user.role === "STUDENT") {
+    const profile = await prisma.studentProfile.findUnique({
+      where: { id: studentId },
+      select: { userId: true },
+    });
+    return profile !== null && profile.userId === user.id;
+  }
+
+  if (user.role === "FACULTY" && user.facultyProfile) {
+    const [assignment, student] = await Promise.all([
+      prisma.facultyStudentAssignment.findUnique({
+        where: {
+          facultyId_studentId: {
+            facultyId: user.facultyProfile.id,
+            studentId,
+          },
+        },
+        select: { id: true },
+      }),
+      prisma.studentProfile.findUnique({
+        where: { id: studentId },
+        select: { branch: true },
+      }),
+    ]);
+    if (assignment) return true;
+    if (
+      student?.branch &&
+      user.facultyProfile.department &&
+      student.branch.trim().toLowerCase() === user.facultyProfile.department.trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  if (user.role === "RECRUITER" && user.recruiterProfile) {
+    const app = await prisma.application.findFirst({
+      where: {
+        studentId,
+        drive: { companyId: user.recruiterProfile.companyId },
+      },
+      select: { id: true },
+    });
+    return app !== null;
+  }
+
+  return false;
 }
 
 function hasExplicitValue(raw: unknown): boolean {
@@ -37,8 +133,6 @@ function hasExplicitValue(raw: unknown): boolean {
   return true;
 }
 
-// Student: uses own profile from session, and rejects explicit attempts to read another student's id.
-// Admin: must specify a valid existing studentId.
 export async function resolveStudentId(
   user: CurrentUser,
   requestedRaw: unknown
@@ -50,7 +144,7 @@ export async function resolveStudentId(
     return { error: "Valid studentId is required", status: 400 };
   }
 
-  if (user.role === "ADMIN") {
+  if (user.role === "ADMIN" || user.role === "FACULTY" || user.role === "RECRUITER") {
     if (requestedId === null) {
       return { error: "Valid studentId is required", status: 400 };
     }
@@ -60,6 +154,10 @@ export async function resolveStudentId(
     });
     if (!student) {
       return { error: "Student not found", status: 404 };
+    }
+    const allowed = await canAccessStudent(user, student.id);
+    if (!allowed) {
+      return { error: "You are not authorized to access this student's records", status: 403 };
     }
     return { studentId: student.id };
   }

@@ -6,11 +6,32 @@ import { checkEligibility } from "@/lib/eligibility";
 type NumMap = Record<number, number>;
 
 export async function getAdminStats() {
-  const [students, companies, drives, assessments, proofs, claims, taskRows, applicationRows] = await Promise.all([
-    prisma.studentProfile.findMany(),
+  const [
+    students,
+    companiesCount,
+    drives,
+    assessments,
+    proofs,
+    claims,
+    taskRows,
+    applicationRows,
+    pendingRecruiters,
+    approvedRecruiters,
+    pendingFaculty,
+    approvedFaculty,
+  ] = await Promise.all([
+    prisma.studentProfile.findMany({
+      select: {
+        id: true, cgpa: true, activeBacklogs: true, academicVerified: true,
+        branch: true, graduationYear: true, tenthPercent: true, twelfthPercent: true,
+      },
+    }),
     prisma.company.count(),
     prisma.recruitmentDrive.findMany({
-      include: { company: true, requirements: { include: { skill: true } } },
+      include: {
+        company: { select: { name: true } },
+        requirements: { include: { skill: { select: { name: true } } } },
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.assessmentResult.findMany({ orderBy: { takenAt: "desc" } }),
@@ -18,6 +39,10 @@ export async function getAdminStats() {
     prisma.studentSkill.findMany(),
     prisma.preparationTask.findMany({ select: { status: true } }),
     prisma.application.findMany({ select: { status: true } }),
+    prisma.recruiterProfile.count({ where: { approvalStatus: "PENDING" } }),
+    prisma.recruiterProfile.count({ where: { approvalStatus: "APPROVED" } }),
+    prisma.facultyProfile.count({ where: { approvalStatus: "PENDING" } }),
+    prisma.facultyProfile.count({ where: { approvalStatus: "APPROVED" } }),
   ]);
 
   const scores = new Map<number, NumMap>();
@@ -26,12 +51,14 @@ export async function getAdminStats() {
     if (m[a.skillId] === undefined) m[a.skillId] = a.score;
     scores.set(a.studentId, m);
   }
+
   const claimed = new Map<number, NumMap>();
   for (const c of claims) {
     const m = claimed.get(c.studentId) ?? {};
     m[c.skillId] = c.selfReportedLevel;
     claimed.set(c.studentId, m);
   }
+
   const verified = new Map<number, NumMap>();
   const pending = new Map<number, number[]>();
   for (const p of proofs) {
@@ -54,6 +81,7 @@ export async function getAdminStats() {
     eligible: number;
     notEligible: number;
     unverified: number;
+    applications: number;
   }[] = [];
 
   for (const d of drives) {
@@ -96,7 +124,18 @@ export async function getAdminStats() {
       eligible,
       notEligible,
       unverified,
+      applications: 0, // Will be replaced below
     });
+  }
+
+  // Get application counts per drive
+  const appsByDrive = await prisma.application.groupBy({
+    by: ["driveId"],
+    _count: { id: true },
+  });
+  const appCountMap = new Map(appsByDrive.map((a) => [a.driveId, a._count.id]));
+  for (const d of perDrive) {
+    d.applications = appCountMap.get(d.driveId) ?? 0;
   }
 
   const commonGaps = Array.from(gapStudents.entries())
@@ -104,20 +143,35 @@ export async function getAdminStats() {
     .sort((a, b) => b.students - a.students)
     .slice(0, 5);
 
+  // Drive status breakdown
+  const drivesByStatus = {
+    ACTIVE: drives.filter((d) => d.status === "ACTIVE").length,
+    UPCOMING: drives.filter((d) => d.status === "UPCOMING").length,
+    CLOSED: drives.filter((d) => d.status === "CLOSED").length,
+    COMPLETED: drives.filter((d) => d.status === "COMPLETED").length,
+    DRAFT: drives.filter((d) => d.status === "DRAFT").length,
+  };
+
   return {
     totals: {
       students: students.length,
       verifiedStudents: students.filter((s) => s.academicVerified).length,
-      companies,
+      companies: companiesCount,
       drives: drives.length,
-      openDrives: drives.filter((d) => d.status === "open").length,
+      activeDrives: drivesByStatus.ACTIVE,
       pendingProofs: proofs.filter((p) => p.status === "pending").length,
       tasksDone: taskRows.filter((t) => t.status === "done").length,
       tasksTotal: taskRows.length,
       applications: applicationRows.length,
-      shortlisted: applicationRows.filter((a) => a.status === "SHORTLISTED").length,
+      shortlisted: applicationRows.filter((a) => a.status === "SHORTLISTED" || a.status === "INTERVIEW").length,
       selected: applicationRows.filter((a) => a.status === "SELECTED").length,
+      rejected: applicationRows.filter((a) => a.status === "REJECTED").length,
+      pendingRecruiters,
+      approvedRecruiters,
+      pendingFaculty,
+      approvedFaculty,
     },
+    drivesByStatus,
     perDrive,
     readiness,
     commonGaps,

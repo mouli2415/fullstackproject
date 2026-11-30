@@ -1,8 +1,6 @@
 // This is your Prisma schema file,
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -12,54 +10,141 @@ datasource db {
   provider = "postgresql"
 }
 
-model Company {
-  id        Int                @id @default(autoincrement())
-  name      String             @unique
-  createdAt DateTime           @default(now())
-  drives    RecruitmentDrive[]
+enum Role {
+  STUDENT
+  ADMIN
+  RECRUITER
+  FACULTY
 }
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ApplicationStatus {
+  APPLIED
+  UNDER_REVIEW
+  SHORTLISTED
+  INTERVIEW
+  SELECTED
+  REJECTED
+  WITHDRAWN
+}
+
+model User {
+  id               Int               @id @default(autoincrement())
+  email            String            @unique
+  passwordHash     String
+  role             Role              @default(STUDENT)
+  isActive         Boolean           @default(true)
+  approvalStatus   ApprovalStatus    @default(APPROVED)
+  approvalNote     String?
+  approvedAt       DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @default(now()) @updatedAt
+  profile          StudentProfile?
+  recruiterProfile RecruiterProfile?
+  facultyProfile   FacultyProfile?
+  notifications    Notification[]
+
+  @@index([role])
+  @@index([isActive])
+  @@index([approvalStatus])
+}
+
+model Company {
+  id          Int                @id @default(autoincrement())
+  name        String             @unique
+  logoUrl     String?
+  website     String?
+  industry    String?
+  description String?
+  location    String?
+  hrContact   String?
+  hrEmail     String?
+  status      String             @default("active")
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @default(now()) @updatedAt
+  drives      RecruitmentDrive[]
+  recruiters  RecruiterProfile[]
+
+  @@index([status])
+  @@index([industry])
+}
+
 model StudentProfile {
   id               Int      @id @default(autoincrement())
   name             String
   branch           String?
   year             Int?
+  graduationYear   Int?
   enrollmentNo     String?  @unique
   phone            String?
   cgpa             Float?
+  tenthPercent     Float?
+  twelfthPercent   Float?
   activeBacklogs   Int?
   academicVerified Boolean  @default(false)
+  resumeUrl        String?
+  linkedinUrl      String?
+  githubUrl        String?
+  portfolioUrl     String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   userId Int?  @unique
-  user   User? @relation(fields: [userId], references: [id])
+  user   User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  skills       StudentSkill[]
-  assessments  AssessmentResult[]
-  tasks        PreparationTask[]
-  proofs       SkillProof[]
-  resume       StudentResume?
-  applications Application[]
+  skills             StudentSkill[]
+  assessments        AssessmentResult[]
+  tasks              PreparationTask[]
+  proofs             SkillProof[]
+  resume             StudentResume?
+  applications       Application[]
+  facultyAssignments FacultyStudentAssignment[]
+  facultyFeedbacks   FacultyFeedback[]
+
+  @@index([branch])
+  @@index([graduationYear])
+  @@index([academicVerified])
 }
 
 model RecruitmentDrive {
-  id                Int       @id @default(autoincrement())
-  companyId         Int
-  company           Company   @relation(fields: [companyId], references: [id])
-  jobRole           String
-  minCgpa           Float
-  maxActiveBacklogs Int
-  details           String?
-  ctcLpa            Float?
-  location          String?
-  lastDate          DateTime?
-  status            String    @default("open")
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                   Int               @id @default(autoincrement())
+  companyId            Int
+  company              Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  createdByRecruiterId Int?
+  createdByRecruiter   RecruiterProfile? @relation(fields: [createdByRecruiterId], references: [id], onDelete: SetNull)
+  jobRole              String
+  jobType              String?           @default("Full-time")
+  workMode             String?           @default("On-site")
+  minCgpa              Float
+  maxActiveBacklogs    Int
+  minTenthPercent      Float?
+  minTwelfthPercent    Float?
+  eligibleBranches     String[]          @default([])
+  eligibleGradYears    Int[]             @default([])
+  details              String?
+  ctcLpa               Float?
+  location             String?
+  openDate             DateTime?
+  lastDate             DateTime?
+  driveDate            DateTime?
+  vacancies            Int?
+  status               String            @default("ACTIVE")
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
 
   requirements DriveRequirement[]
   tasks        PreparationTask[]
   applications Application[]
+
+  @@index([companyId])
+  @@index([createdByRecruiterId])
+  @@index([status])
+  @@index([lastDate])
 }
 
 model Skill {
@@ -76,9 +161,9 @@ model Skill {
 model SkillProof {
   id           Int            @id @default(autoincrement())
   studentId    Int
-  student      StudentProfile @relation(fields: [studentId], references: [id])
+  student      StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
   skillId      Int
-  skill        Skill          @relation(fields: [skillId], references: [id])
+  skill        Skill          @relation(fields: [skillId], references: [id], onDelete: Restrict)
   level        Int
   type         String
   title        String
@@ -88,66 +173,69 @@ model SkillProof {
   reviewerNote String?
   reviewedAt   DateTime?
   createdAt    DateTime       @default(now())
+
+  @@index([studentId, status])
+  @@index([skillId])
 }
 
 model DriveRequirement {
   id            Int              @id @default(autoincrement())
   driveId       Int
-  drive         RecruitmentDrive @relation(fields: [driveId], references: [id])
+  drive         RecruitmentDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
   skillId       Int
-  skill         Skill            @relation(fields: [skillId], references: [id])
+  skill         Skill            @relation(fields: [skillId], references: [id], onDelete: Restrict)
   requiredLevel Int
 
   @@unique([driveId, skillId])
+  @@index([driveId])
 }
 
 model StudentSkill {
   id                Int            @id @default(autoincrement())
   studentId         Int
-  student           StudentProfile @relation(fields: [studentId], references: [id])
+  student           StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
   skillId           Int
-  skill             Skill          @relation(fields: [skillId], references: [id])
+  skill             Skill          @relation(fields: [skillId], references: [id], onDelete: Restrict)
   selfReportedLevel Int
 
   @@unique([studentId, skillId])
+  @@index([studentId])
 }
 
 model AssessmentResult {
   id        Int            @id @default(autoincrement())
   studentId Int
-  student   StudentProfile @relation(fields: [studentId], references: [id])
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
   skillId   Int
-  skill     Skill          @relation(fields: [skillId], references: [id])
+  skill     Skill          @relation(fields: [skillId], references: [id], onDelete: Restrict)
   score     Int
   takenAt   DateTime       @default(now())
+
+  @@index([studentId, skillId])
 }
+
 model PreparationTask {
-  id          Int              @id @default(autoincrement())
-  studentId   Int
-  student     StudentProfile   @relation(fields: [studentId], references: [id])
-  driveId     Int
-  drive       RecruitmentDrive @relation(fields: [driveId], references: [id])
-  skillId     Int?
-  skill       Skill?           @relation(fields: [skillId], references: [id])
-  title       String
-  status      String           @default("pending")
-  createdAt   DateTime         @default(now())
-  completedAt DateTime?
+  id                  Int               @id @default(autoincrement())
+  studentId           Int
+  student             StudentProfile    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  driveId             Int?
+  drive               RecruitmentDrive? @relation(fields: [driveId], references: [id], onDelete: SetNull)
+  skillId             Int?
+  skill               Skill?            @relation(fields: [skillId], references: [id], onDelete: SetNull)
+  assignedByFacultyId Int?
+  assignedByFaculty   FacultyProfile?   @relation(fields: [assignedByFacultyId], references: [id], onDelete: SetNull)
+  title               String
+  description         String?
+  dueDate             DateTime?
+  isCustom            Boolean           @default(false)
+  status              String            @default("pending")
+  createdAt           DateTime          @default(now())
+  completedAt         DateTime?
 
   @@unique([studentId, driveId, title])
-}
-enum Role {
-  STUDENT
-  ADMIN
-}
-
-model User {
-  id           Int             @id @default(autoincrement())
-  email        String          @unique
-  passwordHash String
-  role         Role            @default(STUDENT)
-  createdAt    DateTime        @default(now())
-  profile      StudentProfile?
+  @@index([studentId, status])
+  @@index([assignedByFacultyId])
+  @@index([dueDate])
 }
 
 model StudentResume {
@@ -160,13 +248,6 @@ model StudentResume {
   data       Bytes
   uploadedAt DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
-}
-
-enum ApplicationStatus {
-  APPLIED
-  SHORTLISTED
-  REJECTED
-  SELECTED
 }
 
 model Application {
@@ -182,6 +263,8 @@ model Application {
   history   ApplicationHistory[]
 
   @@unique([studentId, driveId])
+  @@index([driveId, status])
+  @@index([studentId])
 }
 
 model ApplicationHistory {
@@ -192,4 +275,93 @@ model ApplicationHistory {
   note          String?
   changedById   Int?
   createdAt     DateTime          @default(now())
+
+  @@index([applicationId])
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String   @default("info")
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+}
+
+model RecruiterProfile {
+  id              Int                @id @default(autoincrement())
+  userId          Int                @unique
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId       Int
+  company         Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name            String
+  designation     String?
+  phone           String?
+  approvalStatus  ApprovalStatus     @default(PENDING)
+  rejectionReason String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  drives          RecruitmentDrive[]
+
+  @@index([companyId])
+  @@index([approvalStatus])
+}
+
+model FacultyProfile {
+  id              Int                         @id @default(autoincrement())
+  userId          Int                         @unique
+  user            User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  department      String
+  designation     String?
+  employeeId      String?                     @unique
+  phone           String?
+  approvalStatus  ApprovalStatus              @default(PENDING)
+  rejectionReason String?
+  createdAt       DateTime                    @default(now())
+  updatedAt       DateTime                    @updatedAt
+  assignments     FacultyStudentAssignment[]
+  feedbacks       FacultyFeedback[]
+  assignedTasks   PreparationTask[]
+
+  @@index([department])
+  @@index([approvalStatus])
+}
+
+model FacultyStudentAssignment {
+  id           Int            @id @default(autoincrement())
+  facultyId    Int
+  faculty      FacultyProfile @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  studentId    Int
+  student      StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  assignedById Int?
+  notes        String?
+  createdAt    DateTime       @default(now())
+
+  @@unique([facultyId, studentId])
+  @@index([facultyId])
+  @@index([studentId])
+}
+
+model FacultyFeedback {
+  id             Int            @id @default(autoincrement())
+  facultyId      Int
+  faculty        FacultyProfile @relation(fields: [facultyId], references: [id], onDelete: Cascade)
+  studentId      Int
+  student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  category       String         @default("general")
+  message        String
+  recommendation String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([facultyId])
+  @@index([studentId])
+  @@index([createdAt])
 }

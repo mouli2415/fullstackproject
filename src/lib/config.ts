@@ -1,2 +1,2 @@
-export const COLLEGE_NAME = "Your College Name";
+export const COLLEGE_NAME = "Lovely Professional University";
 export const PORTAL_NAME = "Placement Portal";

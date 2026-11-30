@@ -3,50 +3,198 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/app/components/ui";
 
-type Drive = {
-  id: number;
-  jobRole: string;
-  minCgpa: number;
-  maxActiveBacklogs: number;
-  ctcLpa: number | null;
-  location: string | null;
-  lastDate: string | null;
-  details: string | null;
-  status: string;
-  company: { id: number; name: string };
-};
-
 type Company = {
-  id: number;
-  name: string;
+  id: number; name: string; industry: string | null; location: string | null;
+  website: string | null; description: string | null; hrContact: string | null;
+  hrEmail: string | null; logoUrl: string | null; status: string;
   _count: { drives: number };
 };
+
+type Drive = {
+  id: number; jobRole: string; status: string; ctcLpa: number | null;
+  location: string | null; lastDate: string | null; minCgpa: number;
+  maxActiveBacklogs: number; vacancies: number | null;
+  eligibleBranches: string[]; eligibleGradYears: number[];
+  details: string | null; jobType: string | null; workMode: string | null;
+  openDate: string | null; driveDate: string | null;
+  minTenthPercent: number | null; minTwelfthPercent: number | null;
+  company: { id: number; name: string };
+  _count: { applications: number };
+};
+
+const STATUS_OPTIONS = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+const STATUS_COLOR: Record<string, "green" | "yellow" | "blue" | "gray" | "red"> = {
+  ACTIVE: "green", UPCOMING: "yellow", DRAFT: "red", CLOSED: "gray", COMPLETED: "blue",
+};
+const BRANCHES = ["CSE", "IT", "ECE", "EEE", "ME", "Civil", "Chemical", "Biotech"];
+
+function DriveForm({
+  companies, initial, onSave, onCancel,
+}: {
+  companies: Company[];
+  initial?: Drive | null;
+  onSave: (data: Record<string, unknown>) => void;
+  onCancel: () => void;
+}) {
+  const [companyId, setCompanyId] = useState(initial?.company.id ? String(initial.company.id) : "");
+  const [jobRole, setJobRole] = useState(initial?.jobRole ?? "");
+  const [jobType, setJobType] = useState(initial?.jobType ?? "Full-time");
+  const [workMode, setWorkMode] = useState(initial?.workMode ?? "On-site");
+  const [ctc, setCtc] = useState(initial?.ctcLpa ? String(initial.ctcLpa) : "");
+  const [location, setLocation] = useState(initial?.location ?? "");
+  const [lastDate, setLastDate] = useState(initial?.lastDate ? initial.lastDate.slice(0, 10) : "");
+  const [openDate, setOpenDate] = useState(initial?.openDate ? initial.openDate.slice(0, 10) : "");
+  const [driveDate, setDriveDate] = useState(initial?.driveDate ? initial.driveDate.slice(0, 10) : "");
+  const [minCgpa, setMinCgpa] = useState(initial?.minCgpa ? String(initial.minCgpa) : "");
+  const [maxBacklogs, setMaxBacklogs] = useState(initial?.maxActiveBacklogs !== undefined ? String(initial.maxActiveBacklogs) : "");
+  const [minTenth, setMinTenth] = useState(initial?.minTenthPercent ? String(initial.minTenthPercent) : "");
+  const [minTwelfth, setMinTwelfth] = useState(initial?.minTwelfthPercent ? String(initial.minTwelfthPercent) : "");
+  const [vacancies, setVacancies] = useState(initial?.vacancies ? String(initial.vacancies) : "");
+  const [details, setDetails] = useState(initial?.details ?? "");
+  const [status, setStatus] = useState(initial?.status ?? "ACTIVE");
+  const [selBranches, setSelBranches] = useState<string[]>(initial?.eligibleBranches ?? []);
+  const [gradYears, setGradYears] = useState(initial?.eligibleGradYears?.join(", ") ?? "");
+
+  function toggleBranch(b: string) {
+    setSelBranches((prev) => prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]);
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const eligibleGradYears = gradYears
+      .split(",").map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n));
+    onSave({
+      companyId: parseInt(companyId), jobRole, jobType, workMode,
+      ctcLpa: ctc ? parseFloat(ctc) : null,
+      location: location || null, lastDate: lastDate || null, openDate: openDate || null,
+      driveDate: driveDate || null, minCgpa: parseFloat(minCgpa),
+      maxActiveBacklogs: parseInt(maxBacklogs),
+      minTenthPercent: minTenth ? parseFloat(minTenth) : null,
+      minTwelfthPercent: minTwelfth ? parseFloat(minTwelfth) : null,
+      vacancies: vacancies ? parseInt(vacancies) : null,
+      details: details || null, status,
+      eligibleBranches: selBranches, eligibleGradYears,
+    });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Company *</label>
+          <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} required className="mt-1 w-full rounded border p-2 text-sm">
+            <option value="">Select company</option>
+            {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Job Role *</label>
+          <input value={jobRole} onChange={(e) => setJobRole(e.target.value)} required className="mt-1 w-full rounded border p-2 text-sm" placeholder="Software Engineer" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Job Type</label>
+          <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm">
+            {["Full-time", "Internship", "Contract", "Part-time"].map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Work Mode</label>
+          <select value={workMode} onChange={(e) => setWorkMode(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm">
+            {["On-site", "Remote", "Hybrid"].map((m) => <option key={m}>{m}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Min CGPA *</label>
+          <input type="number" step="0.1" min="0" max="10" value={minCgpa} onChange={(e) => setMinCgpa(e.target.value)} required className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Max Active Backlogs *</label>
+          <input type="number" min="0" max="60" value={maxBacklogs} onChange={(e) => setMaxBacklogs(e.target.value)} required className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Package (LPA)</label>
+          <input type="number" step="0.1" min="0" value={ctc} onChange={(e) => setCtc(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" placeholder="e.g. 12.5" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Location</label>
+          <input value={location} onChange={(e) => setLocation(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" placeholder="Bangalore" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Min 10th %</label>
+          <input type="number" step="0.1" min="0" max="100" value={minTenth} onChange={(e) => setMinTenth(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Min 12th %</label>
+          <input type="number" step="0.1" min="0" max="100" value={minTwelfth} onChange={(e) => setMinTwelfth(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Vacancies</label>
+          <input type="number" min="1" value={vacancies} onChange={(e) => setVacancies(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Status</label>
+          <select value={status} onChange={(e) => setStatus(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm">
+            {STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Application Opens</label>
+          <input type="date" value={openDate} onChange={(e) => setOpenDate(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Application Deadline</label>
+          <input type="date" value={lastDate} onChange={(e) => setLastDate(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Drive Date</label>
+          <input type="date" value={driveDate} onChange={(e) => setDriveDate(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Graduation Years (comma-separated)</label>
+          <input value={gradYears} onChange={(e) => setGradYears(e.target.value)} className="mt-1 w-full rounded border p-2 text-sm" placeholder="2025, 2026" />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700">Eligible Branches</label>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {BRANCHES.map((b) => (
+            <label key={b} className="flex cursor-pointer items-center gap-1 text-sm">
+              <input type="checkbox" checked={selBranches.includes(b)} onChange={() => toggleBranch(b)} className="rounded" />
+              {b}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700">Job Description</label>
+        <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} className="mt-1 w-full rounded border p-2 text-sm" placeholder="Describe the role, responsibilities, and requirements..." />
+      </div>
+
+      <div className="flex justify-end gap-3">
+        <button type="button" onClick={onCancel} className="rounded border px-4 py-2 text-sm hover:bg-gray-50">Cancel</button>
+        <button type="submit" className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+          {initial ? "Update Drive" : "Create Drive"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export default function AdminDrivesPage() {
   const [drives, setDrives] = useState<Drive[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-
-  // New drive form
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [companyName, setCompanyName] = useState("");
-  const [jobRole, setJobRole] = useState("");
-  const [ctc, setCtc] = useState("");
-  const [location, setLocation] = useState("");
-  const [lastDate, setLastDate] = useState("");
-  const [minCgpa, setMinCgpa] = useState("");
-  const [maxBacklogs, setMaxBacklogs] = useState("");
-  const [details, setDetails] = useState("");
-
-  // Company management
-  const [newCompanyName, setNewCompanyName] = useState("");
-  const [renamingId, setRenamingId] = useState<number | null>(null);
-  const [renameValue, setRenameValue] = useState("");
-
+  const [showForm, setShowForm] = useState(false);
+  const [editingDrive, setEditingDrive] = useState<Drive | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -55,381 +203,157 @@ export default function AdminDrivesPage() {
       setDrives(await dRes.json());
       setCompanies(await cRes.json());
       setLoadError("");
-    } catch {
-      setLoadError("Could not load drives and companies");
-    } finally {
-      setLoading(false);
-    }
+    } catch { setLoadError("Could not load data"); }
+    finally { setLoading(false); }
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function fetchAll() {
-      try {
-        const [dRes, cRes] = await Promise.all([fetch("/api/drives"), fetch("/api/companies")]);
+    Promise.all([fetch("/api/drives"), fetch("/api/companies")])
+      .then(async ([dRes, cRes]) => {
         if (!dRes.ok || !cRes.ok) throw new Error("failed");
-        const [drivesData, companiesData] = await Promise.all([dRes.json(), cRes.json()]);
-        if (!cancelled) {
-          setDrives(drivesData);
-          setCompanies(companiesData);
-          setLoadError("");
-        }
-      } catch {
-        if (!cancelled) setLoadError("Could not load drives and companies");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    fetchAll();
-    return () => {
-      cancelled = true;
-    };
+        setDrives(await dRes.json());
+        setCompanies(await cRes.json());
+        setLoadError("");
+      })
+      .catch(() => setLoadError("Could not load data"))
+      .finally(() => setLoading(false));
   }, []);
 
-  function resetDriveForm() {
-    setEditingId(null);
-    setCompanyName("");
-    setJobRole("");
-    setCtc("");
-    setLocation("");
-    setLastDate("");
-    setMinCgpa("");
-    setMaxBacklogs("");
-    setDetails("");
-  }
-
-  function startEdit(d: Drive) {
-    setError("");
-    setMessage("");
-    setEditingId(d.id);
-    setCompanyName(d.company.name);
-    setJobRole(d.jobRole);
-    setCtc(d.ctcLpa !== null ? String(d.ctcLpa) : "");
-    setLocation(d.location ?? "");
-    setLastDate(d.lastDate ? d.lastDate.slice(0, 10) : "");
-    setMinCgpa(String(d.minCgpa));
-    setMaxBacklogs(String(d.maxActiveBacklogs));
-    setDetails(d.details ?? "");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setMessage("");
-
-    if (
-      companyName.trim() === "" ||
-      jobRole.trim() === "" ||
-      minCgpa.trim() === "" ||
-      maxBacklogs.trim() === ""
-    ) {
-      setError("Company, role, minimum CGPA and max backlogs are required");
-      return;
-    }
-
-    setBusy(true);
+  async function handleSave(data: Record<string, unknown>) {
+    setError(""); setMessage(""); setBusy(true);
     try {
-      const response = await fetch("/api/drives", {
-        method: editingId ? "PATCH" : "POST",
+      const isEdit = !!editingDrive;
+      const body = isEdit ? { ...data, driveId: editingDrive!.id } : data;
+      const res = await fetch("/api/drives", {
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(editingId ? { driveId: editingId } : {}),
-          companyName: companyName.trim(),
-          jobRole: jobRole.trim(),
-          ctcLpa: ctc.trim(),
-          location: location.trim(),
-          lastDate,
-          minCgpa: Number(minCgpa),
-          maxActiveBacklogs: Number(maxBacklogs),
-          details: details.trim(),
-        }),
+        body: JSON.stringify(body),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Something went wrong");
-        return;
-      }
-      setMessage(
-        editingId
-          ? `Drive updated: ${data.company.name} - ${data.jobRole}`
-          : `Drive added: ${data.company.name} - ${data.jobRole}`
-      );
-      resetDriveForm();
+      const result = await res.json();
+      if (!res.ok) { setError(result.error ?? "Failed"); return; }
+      setMessage(isEdit ? "Drive updated!" : "Drive created!");
+      setShowForm(false); setEditingDrive(null);
       await load();
-    } catch {
-      setError("Could not reach the server");
-    } finally {
-      setBusy(false);
-    }
+    } catch { setError("Could not save drive"); }
+    finally { setBusy(false); }
   }
 
-  async function toggleStatus(d: Drive) {
-    setError("");
-    setMessage("");
-    setBusy(true);
+  async function updateStatus(driveId: number, status: string) {
+    setError(""); setBusy(true);
     try {
-      const response = await fetch("/api/drives", {
+      const res = await fetch("/api/drives", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ driveId: d.id, status: d.status === "open" ? "closed" : "open" }),
+        body: JSON.stringify({ driveId, status }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Something went wrong");
-        return;
-      }
-      setMessage(`Drive marked as ${data.status}`);
+      if (!res.ok) { const r = await res.json(); setError(r.error ?? "Failed"); return; }
       await load();
-    } catch {
-      setError("Could not reach the server");
-    } finally {
-      setBusy(false);
-    }
+    } catch { setError("Could not update status"); }
+    finally { setBusy(false); }
   }
 
-  async function deleteDrive(d: Drive) {
-    if (!window.confirm(`Delete drive "${d.company.name} - ${d.jobRole}"? This also removes its requirements and student tasks.`)) {
-      return;
-    }
-    setError("");
-    setMessage("");
-    setBusy(true);
+  async function deleteDrive(driveId: number) {
+    if (!confirm("Delete this drive? This cannot be undone.")) return;
+    setError(""); setBusy(true);
     try {
-      const response = await fetch(`/api/drives?driveId=${d.id}`, { method: "DELETE" });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Could not delete drive");
-        return;
-      }
-      if (editingId === d.id) resetDriveForm();
-      setMessage(`Deleted drive ${d.company.name} - ${d.jobRole}`);
+      const res = await fetch(`/api/drives?driveId=${driveId}`, { method: "DELETE" });
+      if (!res.ok) { const r = await res.json(); setError(r.error ?? "Failed"); return; }
+      setMessage("Drive deleted.");
       await load();
-    } catch {
-      setError("Could not reach the server");
-    } finally {
-      setBusy(false);
-    }
+    } catch { setError("Could not delete drive"); }
+    finally { setBusy(false); setDeletingId(null); }
   }
 
-  async function addCompany(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    setMessage("");
-    if (newCompanyName.trim() === "") {
-      setError("Enter a company name");
-      return;
+  const filtered = drives.filter((d) => {
+    if (statusFilter !== "ALL" && d.status !== statusFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      return d.jobRole.toLowerCase().includes(q) || d.company.name.toLowerCase().includes(q) || (d.location ?? "").toLowerCase().includes(q);
     }
-    setBusy(true);
-    try {
-      const response = await fetch("/api/companies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: newCompanyName.trim() }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Could not add company");
-        return;
-      }
-      setNewCompanyName("");
-      setMessage(`Company "${data.name}" added`);
-      await load();
-    } catch {
-      setError("Could not reach the server");
-    } finally {
-      setBusy(false);
-    }
-  }
+    return true;
+  });
 
-  async function saveCompanyRename(company: Company) {
-    setError("");
-    setMessage("");
-    if (renameValue.trim() === "") {
-      setError("Company name cannot be empty");
-      return;
-    }
-    setBusy(true);
-    try {
-      const response = await fetch("/api/companies", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: company.id, name: renameValue.trim() }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Could not rename company");
-        return;
-      }
-      setRenamingId(null);
-      setRenameValue("");
-      setMessage(`Renamed company to "${data.name}"`);
-      await load();
-    } catch {
-      setError("Could not reach the server");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deleteCompany(company: Company) {
-    if (!window.confirm(`Delete company "${company.name}"?`)) return;
-    setError("");
-    setMessage("");
-    setBusy(true);
-    try {
-      const response = await fetch(`/api/companies?id=${company.id}`, { method: "DELETE" });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Could not delete company");
-        return;
-      }
-      setMessage(`Deleted company "${company.name}"`);
-      await load();
-    } catch {
-      setError("Could not reach the server");
-    } finally {
-      setBusy(false);
-    }
-  }
+  if (loading) return <p className="text-gray-500">Loading...</p>;
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Companies &amp; Recruitment Drives</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Recruitment Drives</h1>
+          <p className="mt-1 text-sm text-gray-500">{drives.length} total drives</p>
+        </div>
+        <button onClick={() => { setShowForm(true); setEditingDrive(null); }} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+          + New Drive
+        </button>
+      </div>
 
-      {error && (
-        <p role="alert" className="mt-4 rounded border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
-          {error}
-        </p>
-      )}
-      {message && (
-        <p className="mt-4 rounded border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-700">
-          {message}
-        </p>
-      )}
-      {loadError && (
-        <p role="alert" className="mt-4 rounded border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
-          {loadError}
-        </p>
+      {message && <p className="mb-4 rounded border border-green-300 bg-green-50 px-4 py-2 text-sm text-green-700">{message}</p>}
+      {error && <p className="mb-4 rounded border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
+      {loadError && <p className="mb-4 rounded border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{loadError}</p>}
+
+      {(showForm || editingDrive) && (
+        <div className="mb-6 rounded-lg border bg-white p-6 shadow-sm">
+          <h2 className="mb-4 text-lg font-semibold">{editingDrive ? "Edit Drive" : "Create New Drive"}</h2>
+          <DriveForm companies={companies} initial={editingDrive} onSave={handleSave} onCancel={() => { setShowForm(false); setEditingDrive(null); }} />
+        </div>
       )}
 
-      <form onSubmit={handleSubmit} className="mt-6 grid max-w-3xl gap-3 rounded-lg border bg-white p-6 shadow-sm md:grid-cols-2">
-        <h2 className="font-semibold md:col-span-2">
-          {editingId ? "Edit recruitment drive" : "Add recruitment drive"}
-        </h2>
-        <div>
-          <label className="block text-sm text-gray-600">Company</label>
-          <input
-            list="company-options"
-            value={companyName}
-            onChange={(e) => setCompanyName(e.target.value)}
-            className="mt-1 w-full rounded border p-2"
-            required
-          />
-          <datalist id="company-options">
-            {companies.map((c) => (
-              <option key={c.id} value={c.name} />
-            ))}
-          </datalist>
-        </div>
-        <div>
-          <label className="block text-sm text-gray-600">Job role</label>
-          <input value={jobRole} onChange={(e) => setJobRole(e.target.value)} className="mt-1 w-full rounded border p-2" required />
-        </div>
-        <div>
-          <label className="block text-sm text-gray-600">Package (LPA, optional)</label>
-          <input type="number" step="0.1" min={0} max={500} value={ctc} onChange={(e) => setCtc(e.target.value)} className="mt-1 w-full rounded border p-2" />
-        </div>
-        <div>
-          <label className="block text-sm text-gray-600">Location (optional)</label>
-          <input value={location} onChange={(e) => setLocation(e.target.value)} className="mt-1 w-full rounded border p-2" />
-        </div>
-        <div>
-          <label className="block text-sm text-gray-600">Minimum CGPA</label>
-          <input type="number" step="0.01" min={0} max={10} value={minCgpa} onChange={(e) => setMinCgpa(e.target.value)} className="mt-1 w-full rounded border p-2" required />
-        </div>
-        <div>
-          <label className="block text-sm text-gray-600">Max active backlogs allowed</label>
-          <input type="number" step={1} min={0} max={60} value={maxBacklogs} onChange={(e) => setMaxBacklogs(e.target.value)} className="mt-1 w-full rounded border p-2" required />
-        </div>
-        <div>
-          <label className="block text-sm text-gray-600">Last date to apply (optional)</label>
-          <input type="date" value={lastDate} onChange={(e) => setLastDate(e.target.value)} className="mt-1 w-full rounded border p-2" />
-        </div>
-        <div className="md:col-span-2">
-          <label className="block text-sm text-gray-600">Details (optional)</label>
-          <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={3} className="mt-1 w-full rounded border p-2" />
-        </div>
-        <div className="flex gap-2 md:col-span-2">
-          <button type="submit" disabled={busy} className="rounded bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 disabled:opacity-50">
-            {busy ? "Saving..." : editingId ? "Save changes" : "Add drive"}
-          </button>
-          {editingId && (
-            <button type="button" onClick={resetDriveForm} className="rounded border px-4 py-2 hover:bg-gray-50">
-              Cancel edit
-            </button>
-          )}
-        </div>
-      </form>
+      {/* Filters */}
+      <div className="mb-4 flex flex-wrap gap-3">
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search drives..." className="rounded border bg-white px-3 py-1.5 text-sm" />
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded border bg-white px-3 py-1.5 text-sm">
+          <option value="ALL">All Statuses</option>
+          {STATUS_OPTIONS.map((s) => <option key={s}>{s}</option>)}
+        </select>
+      </div>
 
-      <h2 className="mt-8 mb-3 text-lg font-semibold">All drives</h2>
-      {loading ? (
-        <p className="text-gray-500">Loading...</p>
-      ) : drives.length === 0 ? (
-        <p className="text-gray-500">No drives added yet.</p>
+      {filtered.length === 0 ? (
+        <p className="text-gray-500">No drives found.</p>
       ) : (
         <div className="overflow-x-auto rounded-lg border bg-white shadow-sm">
           <table className="w-full text-left text-sm">
-            <thead className="bg-gray-50 text-gray-600">
+            <thead className="border-b bg-gray-50 text-xs font-medium uppercase tracking-wide text-gray-500">
               <tr>
-                <th className="px-4 py-2">Company</th>
-                <th className="px-4 py-2">Role</th>
-                <th className="px-4 py-2">Package</th>
-                <th className="px-4 py-2">Location</th>
-                <th className="px-4 py-2">Last date</th>
-                <th className="px-4 py-2">Min CGPA</th>
-                <th className="px-4 py-2">Max backlogs</th>
-                <th className="px-4 py-2">Status</th>
-                <th className="px-4 py-2">Actions</th>
+                <th className="px-4 py-3">Company / Role</th>
+                <th className="px-4 py-3">Details</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Apps</th>
+                <th className="px-4 py-3">Deadline</th>
+                <th className="px-4 py-3">Actions</th>
               </tr>
             </thead>
-            <tbody>
-              {drives.map((d) => (
-                <tr key={d.id} className="border-t">
-                  <td className="px-4 py-2 font-medium">{d.company.name}</td>
-                  <td className="px-4 py-2">{d.jobRole}</td>
-                  <td className="px-4 py-2">{d.ctcLpa !== null ? `${d.ctcLpa} LPA` : "-"}</td>
-                  <td className="px-4 py-2">{d.location ?? "-"}</td>
-                  <td className="px-4 py-2">{d.lastDate ? new Date(d.lastDate).toLocaleDateString() : "-"}</td>
-                  <td className="px-4 py-2">{d.minCgpa}</td>
-                  <td className="px-4 py-2">{d.maxActiveBacklogs}</td>
-                  <td className="px-4 py-2">
-                    <button type="button" disabled={busy} onClick={() => toggleStatus(d)}>
-                      <Badge tone={d.status === "open" ? "green" : "gray"}>
-                        {d.status === "open" ? "Open (click to close)" : "Closed (click to open)"}
-                      </Badge>
-                    </button>
+            <tbody className="divide-y">
+              {filtered.map((d) => (
+                <tr key={d.id} className="hover:bg-gray-50">
+                  <td className="px-4 py-3">
+                    <p className="font-semibold">{d.company.name}</p>
+                    <p className="text-gray-500">{d.jobRole}</p>
+                    {d.ctcLpa && <p className="text-xs text-green-600">₹{d.ctcLpa} LPA</p>}
                   </td>
-                  <td className="px-4 py-2">
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => startEdit(d)}
-                        className="rounded border px-2 py-1 text-xs hover:bg-gray-50"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => deleteDrive(d)}
-                        className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-                      >
-                        Delete
-                      </button>
+                  <td className="px-4 py-3">
+                    <p className="text-gray-600">Min CGPA: {d.minCgpa}</p>
+                    <p className="text-gray-600">Backlogs: ≤{d.maxActiveBacklogs}</p>
+                    {d.location && <p className="text-xs text-gray-400">{d.location}</p>}
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge tone={STATUS_COLOR[d.status] ?? "gray"}>{d.status}</Badge>
+                  </td>
+                  <td className="px-4 py-3 text-right font-medium">{d._count.applications}</td>
+                  <td className="px-4 py-3 text-xs text-gray-500">
+                    {d.lastDate ? new Date(d.lastDate).toLocaleDateString("en-IN") : "—"}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1">
+                      <button onClick={() => { setEditingDrive(d); setShowForm(false); }} className="rounded border px-2 py-1 text-xs hover:bg-gray-100">Edit</button>
+                      {d.status !== "ACTIVE" && (
+                        <button onClick={() => updateStatus(d.id, "ACTIVE")} disabled={busy} className="rounded border border-green-300 px-2 py-1 text-xs text-green-700 hover:bg-green-50 disabled:opacity-50">Activate</button>
+                      )}
+                      {d.status === "ACTIVE" && (
+                        <button onClick={() => updateStatus(d.id, "CLOSED")} disabled={busy} className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50">Close</button>
+                      )}
+                      {d._count.applications === 0 && (
+                        <button onClick={() => deleteDrive(d.id)} disabled={busy} className="rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50">Delete</button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -438,94 +362,6 @@ export default function AdminDrivesPage() {
           </table>
         </div>
       )}
-
-      <div className="mt-10 max-w-3xl rounded-lg border bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-semibold">Manage companies</h2>
-        <form onSubmit={addCompany} className="mt-3 flex flex-wrap gap-2">
-          <input
-            value={newCompanyName}
-            onChange={(e) => setNewCompanyName(e.target.value)}
-            placeholder="New company name"
-            maxLength={100}
-            className="flex-1 rounded border p-2 text-sm"
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            Add company
-          </button>
-        </form>
-
-        {companies.length === 0 ? (
-          <p className="mt-4 text-sm text-gray-500">No companies yet.</p>
-        ) : (
-          <ul className="mt-4 divide-y text-sm">
-            {companies.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                {renamingId === c.id ? (
-                  <div className="flex flex-1 flex-wrap items-center gap-2">
-                    <input
-                      value={renameValue}
-                      onChange={(e) => setRenameValue(e.target.value)}
-                      maxLength={100}
-                      className="flex-1 rounded border px-2 py-1 text-sm"
-                    />
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => saveCompanyRename(c)}
-                      className="rounded bg-blue-600 px-3 py-1 text-xs text-white"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingId(null);
-                        setRenameValue("");
-                      }}
-                      className="rounded border px-3 py-1 text-xs"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <span>
-                      <span className="font-medium">{c.name}</span>{" "}
-                      <span className="text-xs text-gray-500">({c._count.drives} drive(s))</span>
-                    </span>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setRenamingId(c.id);
-                          setRenameValue(c.name);
-                        }}
-                        className="rounded border px-2.5 py-1 text-xs hover:bg-gray-50"
-                      >
-                        Rename
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy || c._count.drives > 0}
-                        title={c._count.drives > 0 ? "Delete drives first" : "Delete company"}
-                        onClick={() => deleteCompany(c)}
-                        className="rounded border border-red-200 px-2.5 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-40"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </div>
   );
 }

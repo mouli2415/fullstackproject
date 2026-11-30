@@ -12,7 +12,7 @@ export async function GET() {
     const students = await prisma.studentProfile.findMany({
       orderBy: { name: "asc" },
       include: {
-        user: { select: { email: true } },
+        user: { select: { email: true, isActive: true } },
         resume: { select: { fileName: true, size: true, updatedAt: true } },
         _count: {
           select: {
@@ -23,6 +23,7 @@ export async function GET() {
           },
         },
         tasks: { select: { status: true } },
+        applications: { select: { status: true } },
       },
     });
 
@@ -31,11 +32,15 @@ export async function GET() {
         id: s.id,
         name: s.name,
         email: s.user?.email ?? null,
+        isActive: s.user?.isActive ?? true,
         phone: s.phone,
         branch: s.branch,
         year: s.year,
+        graduationYear: s.graduationYear,
         enrollmentNo: s.enrollmentNo,
         cgpa: s.cgpa,
+        tenthPercent: s.tenthPercent,
+        twelfthPercent: s.twelfthPercent,
         activeBacklogs: s.activeBacklogs,
         academicVerified: s.academicVerified,
         resume: s.resume,
@@ -44,6 +49,7 @@ export async function GET() {
         applicationCount: s._count.applications,
         tasksTotal: s._count.tasks,
         tasksDone: s.tasks.filter((t) => t.status === "done").length,
+        selected: s.applications.some((a) => a.status === "SELECTED"),
       }))
     );
   } catch (error) {
@@ -52,7 +58,6 @@ export async function GET() {
   }
 }
 
-// Only the placement cell enters and verifies official academic records.
 export async function PATCH(request: Request) {
   try {
     const user = await getCurrentUser();
@@ -63,30 +68,46 @@ export async function PATCH(request: Request) {
     if (!body) return jsonError("Invalid request body", 400);
 
     const studentId = parseId(body.studentId);
-    const cgpa = parseFiniteNumber(body.cgpa);
-    const activeBacklogs = parseFiniteNumber(body.activeBacklogs);
-
     if (!studentId) return jsonError("Valid studentId is required", 400);
-    if (cgpa === null || cgpa < 0 || cgpa > 10) {
-      return jsonError("CGPA must be between 0 and 10", 400);
-    }
-    if (
-      activeBacklogs === null ||
-      !Number.isInteger(activeBacklogs) ||
-      activeBacklogs < 0 ||
-      activeBacklogs > 60
-    ) {
-      return jsonError("Backlogs must be a whole number between 0 and 60", 400);
-    }
 
     const existing = await prisma.studentProfile.findUnique({ where: { id: studentId } });
     if (!existing) return jsonError("Student not found", 404);
 
-    const updated = await prisma.studentProfile.update({
-      where: { id: studentId },
-      data: { cgpa, activeBacklogs, academicVerified: true },
-    });
-    return NextResponse.json(updated);
+    // Academic verification update
+    if (body.cgpa !== undefined || body.activeBacklogs !== undefined) {
+      const cgpa = parseFiniteNumber(body.cgpa);
+      const activeBacklogs = parseFiniteNumber(body.activeBacklogs);
+      const tenthPercent = body.tenthPercent !== undefined ? parseFiniteNumber(body.tenthPercent) : undefined;
+      const twelfthPercent = body.twelfthPercent !== undefined ? parseFiniteNumber(body.twelfthPercent) : undefined;
+
+      if (cgpa === null || cgpa < 0 || cgpa > 10) return jsonError("CGPA must be between 0 and 10", 400);
+      if (activeBacklogs === null || !Number.isInteger(activeBacklogs) || activeBacklogs < 0 || activeBacklogs > 60) {
+        return jsonError("Backlogs must be a whole number between 0 and 60", 400);
+      }
+
+      const updated = await prisma.studentProfile.update({
+        where: { id: studentId },
+        data: {
+          cgpa,
+          activeBacklogs,
+          ...(tenthPercent !== undefined ? { tenthPercent } : {}),
+          ...(twelfthPercent !== undefined ? { twelfthPercent } : {}),
+          academicVerified: true,
+        },
+      });
+      return NextResponse.json(updated);
+    }
+
+    // Active/inactive toggle
+    if (body.isActive !== undefined && existing.userId) {
+      await prisma.user.update({
+        where: { id: existing.userId },
+        data: { isActive: Boolean(body.isActive) },
+      });
+      return NextResponse.json({ updated: true });
+    }
+
+    return jsonError("Nothing to update", 400);
   } catch (error) {
     console.error(error);
     return jsonError("Could not update student", 500);
