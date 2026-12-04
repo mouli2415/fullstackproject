@@ -145,6 +145,9 @@ export async function getAdminStats() {
 
   // Drive status breakdown
   const drivesByStatus = {
+    PENDING: drives.filter((d) => d.status === "PENDING").length,
+    APPROVED: drives.filter((d) => d.status === "APPROVED").length,
+    REJECTED: drives.filter((d) => d.status === "REJECTED").length,
     ACTIVE: drives.filter((d) => d.status === "ACTIVE").length,
     UPCOMING: drives.filter((d) => d.status === "UPCOMING").length,
     CLOSED: drives.filter((d) => d.status === "CLOSED").length,
@@ -158,7 +161,8 @@ export async function getAdminStats() {
       verifiedStudents: students.filter((s) => s.academicVerified).length,
       companies: companiesCount,
       drives: drives.length,
-      activeDrives: drivesByStatus.ACTIVE,
+      activeDrives: drivesByStatus.ACTIVE + drivesByStatus.APPROVED,
+      pendingDrives: drivesByStatus.PENDING,
       pendingProofs: proofs.filter((p) => p.status === "pending").length,
       tasksDone: taskRows.filter((t) => t.status === "done").length,
       tasksTotal: taskRows.length,

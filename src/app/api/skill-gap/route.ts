@@ -38,6 +38,10 @@ export async function GET(request: Request) {
     const data = await getSkillGapRows(r.studentId, driveId);
     if (!data) return jsonError("Drive not found", 404);
 
+    if (user.role === "STUDENT" && !["APPROVED", "ACTIVE"].includes(data.drive.status)) {
+      return jsonError("This recruitment drive is not available", 403);
+    }
+
     const application = await prisma.application.findUnique({
       where: { studentId_driveId: { studentId: r.studentId, driveId } },
       include: { history: { orderBy: { createdAt: "asc" } } },

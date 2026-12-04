@@ -22,9 +22,9 @@ type Drive = {
   _count: { applications: number };
 };
 
-const STATUS_OPTIONS = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+const STATUS_OPTIONS = ["PENDING", "APPROVED", "REJECTED", "DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
 const STATUS_COLOR: Record<string, "green" | "yellow" | "blue" | "gray" | "red"> = {
-  ACTIVE: "green", UPCOMING: "yellow", DRAFT: "red", CLOSED: "gray", COMPLETED: "blue",
+  APPROVED: "green", ACTIVE: "green", PENDING: "yellow", UPCOMING: "yellow", REJECTED: "red", DRAFT: "red", CLOSED: "gray", COMPLETED: "blue",
 };
 const BRANCHES = ["CSE", "IT", "ECE", "EEE", "ME", "Civil", "Chemical", "Biotech"];
 
@@ -345,10 +345,16 @@ export default function AdminDrivesPage() {
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
                       <button onClick={() => { setEditingDrive(d); setShowForm(false); }} className="rounded border px-2 py-1 text-xs hover:bg-gray-100">Edit</button>
-                      {d.status !== "ACTIVE" && (
-                        <button onClick={() => updateStatus(d.id, "ACTIVE")} disabled={busy} className="rounded border border-green-300 px-2 py-1 text-xs text-green-700 hover:bg-green-50 disabled:opacity-50">Activate</button>
+                      {d.status === "PENDING" && (
+                        <>
+                          <button onClick={() => updateStatus(d.id, "APPROVED")} disabled={busy} className="rounded border border-green-300 bg-green-50 px-2 py-1 text-xs text-green-700 hover:bg-green-100 disabled:opacity-50">Approve</button>
+                          <button onClick={() => updateStatus(d.id, "REJECTED")} disabled={busy} className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700 hover:bg-red-100 disabled:opacity-50">Reject</button>
+                        </>
                       )}
-                      {d.status === "ACTIVE" && (
+                      {d.status !== "ACTIVE" && d.status !== "APPROVED" && d.status !== "PENDING" && (
+                        <button onClick={() => updateStatus(d.id, "APPROVED")} disabled={busy} className="rounded border border-green-300 px-2 py-1 text-xs text-green-700 hover:bg-green-50 disabled:opacity-50">Approve</button>
+                      )}
+                      {(d.status === "ACTIVE" || d.status === "APPROVED") && (
                         <button onClick={() => updateStatus(d.id, "CLOSED")} disabled={busy} className="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50">Close</button>
                       )}
                       {d._count.applications === 0 && (

@@ -28,9 +28,9 @@ export default async function StudentDashboard() {
     );
   }
 
-  // Fetch ACTIVE drives (new status enum)
+  // Fetch APPROVED and ACTIVE drives visible to students
   const drives = await prisma.recruitmentDrive.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: { in: ["APPROVED", "ACTIVE"] } },
     include: { company: true },
     orderBy: { createdAt: "desc" },
   });

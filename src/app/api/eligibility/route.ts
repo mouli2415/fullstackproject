@@ -24,6 +24,7 @@ export async function GET(request: Request) {
     if (!student) return jsonError("Student not found", 404);
 
     const drives = await prisma.recruitmentDrive.findMany({
+      where: user.role === "STUDENT" ? { status: { in: ["APPROVED", "ACTIVE"] } } : {},
       include: { company: true },
       orderBy: { createdAt: "desc" },
     });

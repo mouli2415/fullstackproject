@@ -27,8 +27,20 @@ type Drive = {
   driveDate: string | null;
   vacancies: number | null;
   status: string;
+  rejectionReason?: string | null;
   requirements: DriveRequirement[];
   _count: { applications: number };
+};
+
+const DRIVE_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
+  PENDING: { label: "Pending Approval", cls: "bg-amber-50 text-amber-800 border border-amber-200" },
+  APPROVED: { label: "Approved", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  ACTIVE: { label: "Approved", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  REJECTED: { label: "Rejected", cls: "bg-red-50 text-red-700 border border-red-200" },
+  DRAFT: { label: "Draft", cls: "bg-slate-100 text-slate-700" },
+  CLOSED: { label: "Closed", cls: "bg-slate-100 text-slate-600" },
+  COMPLETED: { label: "Completed", cls: "bg-blue-50 text-blue-700" },
+  UPCOMING: { label: "Upcoming", cls: "bg-blue-50 text-blue-700" },
 };
 
 const ALL_BRANCHES = ["CSE", "IT", "ECE", "EEE", "ME", "Civil"];
@@ -216,7 +228,7 @@ export default function RecruiterDrivesPage() {
   async function togglePublish(d: Drive) {
     setError("");
     setMessage("");
-    const nextStatus = d.status === "ACTIVE" ? "DRAFT" : "ACTIVE";
+    const nextStatus = d.status === "APPROVED" || d.status === "ACTIVE" ? "CLOSED" : "PENDING";
     const res = await fetch("/api/recruiter/drives", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -227,7 +239,11 @@ export default function RecruiterDrivesPage() {
       setError(data.error || "Could not update status");
       return;
     }
-    setMessage(`Drive "${d.jobRole}" is now ${nextStatus}.`);
+    setMessage(
+      nextStatus === "PENDING"
+        ? `Drive "${d.jobRole}" submitted for Placement Cell approval.`
+        : `Drive "${d.jobRole}" is now ${nextStatus}.`
+    );
     await loadAll();
   }
 
@@ -301,18 +317,12 @@ export default function RecruiterDrivesPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700">Status</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="ACTIVE">ACTIVE (Published)</option>
-                <option value="DRAFT">DRAFT (Unpublished)</option>
-                <option value="UPCOMING">UPCOMING</option>
-                <option value="CLOSED">CLOSED</option>
-                <option value="COMPLETED">COMPLETED</option>
-              </select>
+              <label className="block text-xs font-medium text-slate-700">Approval Status</label>
+              <div className="mt-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                {editingId
+                  ? (DRIVE_STATUS_BADGE[status]?.label ?? status)
+                  : "Pending Approval (Reviewed by Placement Cell)"}
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700">Package (CTC in LPA)</label>
@@ -563,24 +573,27 @@ export default function RecruiterDrivesPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {drives.map((d) => (
+          {drives.map((d) => {
+            const st = DRIVE_STATUS_BADGE[d.status] ?? {
+              label: d.status,
+              cls: "bg-slate-100 text-slate-600",
+            };
+            const isApproved = d.status === "APPROVED" || d.status === "ACTIVE";
+            return (
             <div key={d.id} className="rounded-lg border border-slate-200 bg-white p-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2.5">
                     <h3 className="text-lg font-semibold text-slate-900">{d.jobRole}</h3>
-                    <span
-                      className={`rounded px-2 py-0.5 text-xs font-semibold ${
-                        d.status === "ACTIVE"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : d.status === "DRAFT"
-                            ? "bg-amber-50 text-amber-700"
-                            : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {d.status}
+                    <span className={`rounded px-2 py-0.5 text-xs font-semibold ${st.cls}`}>
+                      {st.label}
                     </span>
                   </div>
+                  {d.status === "REJECTED" && d.rejectionReason && (
+                    <p className="mt-1.5 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs text-red-700">
+                      Rejection reason: {d.rejectionReason}
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-slate-600">
                     {d.ctcLpa ? `${d.ctcLpa} LPA` : "CTC not specified"} · {d.jobType} · {d.workMode}
                     {d.location ? ` · ${d.location}` : ""} · Min CGPA {d.minCgpa} · Max Backlogs {d.maxActiveBacklogs}
@@ -606,19 +619,21 @@ export default function RecruiterDrivesPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => togglePublish(d)}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    {d.status === "ACTIVE" ? "Unpublish" : "Publish"}
-                  </button>
+                  {(isApproved || d.status === "DRAFT") && (
+                    <button
+                      type="button"
+                      onClick={() => togglePublish(d)}
+                      className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {isApproved ? "Close Drive" : "Submit for Approval"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => startEdit(d)}
                     className="rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
                   >
-                    Edit
+                    {d.status === "REJECTED" ? "Edit & Resubmit" : "Edit"}
                   </button>
                   <button
                     type="button"
@@ -630,7 +645,8 @@ export default function RecruiterDrivesPage() {
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

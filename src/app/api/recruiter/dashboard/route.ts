@@ -38,7 +38,8 @@ export async function GET() {
     ]);
 
     const totalDrives = drives.length;
-    const activeDrives = drives.filter((d) => d.status === "ACTIVE").length;
+    const activeDrives = drives.filter((d) => d.status === "APPROVED" || d.status === "ACTIVE").length;
+    const pendingDrives = drives.filter((d) => d.status === "PENDING").length;
     const totalApplications = applications.length;
     const pendingApplications = applications.filter((a) =>
       a.status === "APPLIED" || a.status === "UNDER_REVIEW"
@@ -55,6 +56,7 @@ export async function GET() {
       stats: {
         totalDrives,
         activeDrives,
+        pendingDrives,
         totalApplications,
         pendingApplications,
         shortlistedCandidates,

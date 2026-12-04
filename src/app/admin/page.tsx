@@ -2,14 +2,18 @@ import Link from "next/link";
 import StatCard from "@/app/components/StatCard";
 import { Badge } from "@/app/components/ui";
 import { getAdminStats } from "@/lib/adminStats";
+import PendingDrivesSection from "./PendingDrivesSection";
 
 export const dynamic = "force-dynamic";
 
 const STATUS_COLOR: Record<string, "green" | "yellow" | "blue" | "gray" | "red"> = {
+  APPROVED: "green",
   ACTIVE: "green",
+  PENDING: "yellow",
   UPCOMING: "yellow",
   CLOSED: "gray",
   COMPLETED: "blue",
+  REJECTED: "red",
   DRAFT: "red",
 };
 
@@ -83,6 +87,9 @@ export default async function AdminDashboard() {
           </div>
         ))}
       </div>
+
+      {/* Drive Approvals Section */}
+      <PendingDrivesSection />
 
       {/* Per-drive eligibility table */}
       <h2 className="mt-8 mb-3 text-lg font-semibold">Eligibility by Drive</h2>

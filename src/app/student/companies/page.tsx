@@ -22,6 +22,7 @@ type Result = {
 };
 
 const DRIVE_BADGE: Record<string, { tone: "green" | "blue" | "gray" | "yellow"; label: string }> = {
+  APPROVED: { tone: "green", label: "Approved" },
   ACTIVE: { tone: "green", label: "Active" },
   UPCOMING: { tone: "blue", label: "Upcoming" },
   CLOSED: { tone: "gray", label: "Closed" },
@@ -56,8 +57,10 @@ export default function CompaniesPage() {
           setError(data.error || "Could not load companies");
           return;
         }
-        // Hide DRAFT drives from student view
-        setResults((data.results as Result[]).filter((r) => r.status !== "DRAFT"));
+        // Only show approved/active drives to students
+        setResults(
+          (data.results as Result[]).filter((r) => r.status === "APPROVED" || r.status === "ACTIVE")
+        );
       } catch {
         setError("Could not reach the server");
       } finally {
@@ -80,7 +83,7 @@ export default function CompaniesPage() {
   }
 
   const filtered = results.filter((r) => {
-    if (filter === "active" && r.status !== "ACTIVE") return false;
+    if (filter === "active" && r.status !== "APPROVED" && r.status !== "ACTIVE") return false;
     if (filter === "eligible" && r.eligibility.status !== "eligible") return false;
     if (appFilter === "applied" && !r.applicationStatus) return false;
     if (appFilter === "not_applied" && r.applicationStatus) return false;

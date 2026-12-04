@@ -47,7 +47,7 @@ function validateDriveFields(body: Record<string, unknown>) {
   const eligibleBranches = Array.isArray(body.eligibleBranches) ? (body.eligibleBranches as string[]) : [];
   const eligibleGradYears = Array.isArray(body.eligibleGradYears) ? (body.eligibleGradYears as number[]) : [];
 
-  const allowedStatuses = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+  const allowedStatuses = ["PENDING", "APPROVED", "REJECTED", "DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
   const status = text(body.status) || "ACTIVE";
   if (!allowedStatuses.includes(status)) return { error: "Invalid drive status" } as const;
 
@@ -73,13 +73,37 @@ function validateDriveFields(body: Record<string, unknown>) {
   } as const;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) return jsonError("Please log in", 401);
 
+    const { searchParams } = new URL(request.url);
+    const statusFilter = searchParams.get("status");
+
+    const whereClause =
+      user.role === "STUDENT"
+        ? { status: { in: ["APPROVED", "ACTIVE"] } }
+        : statusFilter
+          ? { status: statusFilter }
+          : {};
+
     const drives = await prisma.recruitmentDrive.findMany({
-      include: { company: true, _count: { select: { applications: true } } },
+      where: whereClause,
+      include: {
+        company: true,
+        requirements: { include: { skill: true } },
+        createdByRecruiter: {
+          select: {
+            id: true,
+            name: true,
+            designation: true,
+            phone: true,
+            user: { select: { email: true } },
+          },
+        },
+        _count: { select: { applications: true } },
+      },
       orderBy: { createdAt: "desc" },
     });
     return NextResponse.json(drives);
@@ -146,12 +170,55 @@ export async function PATCH(request: Request) {
     const driveId = parseId(body.driveId);
     if (!driveId) return jsonError("Valid driveId is required", 400);
 
-    const existing = await prisma.recruitmentDrive.findUnique({ where: { id: driveId } });
+    const existing = await prisma.recruitmentDrive.findUnique({
+      where: { id: driveId },
+      include: {
+        company: true,
+        createdByRecruiter: { select: { userId: true } },
+      },
+    });
     if (!existing) return jsonError("Drive not found", 404);
+
+    // Admin Approve / Reject action
+    if (body.action === "APPROVE" || body.action === "REJECT") {
+      const nextStatus = body.action === "APPROVE" ? "APPROVED" : "REJECTED";
+      const rejectionReason = text(body.rejectionReason);
+      if (rejectionReason.length > 500) {
+        return jsonError("Rejection reason is too long (max 500 characters)", 400);
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const d = await tx.recruitmentDrive.update({
+          where: { id: driveId },
+          data: {
+            status: nextStatus,
+            rejectionReason: nextStatus === "REJECTED" ? (rejectionReason || null) : null,
+          },
+          include: { company: true, requirements: { include: { skill: true } } },
+        });
+
+        if (existing.createdByRecruiter?.userId) {
+          await tx.notification.create({
+            data: {
+              userId: existing.createdByRecruiter.userId,
+              title: `Placement Drive ${nextStatus === "APPROVED" ? "Approved" : "Rejected"}`,
+              message:
+                nextStatus === "APPROVED"
+                  ? `Your drive "${existing.jobRole}" for ${existing.company.name} has been approved and is now visible to students.`
+                  : `Your drive "${existing.jobRole}" for ${existing.company.name} was rejected.${rejectionReason ? ` Reason: ${rejectionReason}` : ""}`,
+              type: nextStatus === "APPROVED" ? "success" : "warning",
+              link: "/recruiter/drives",
+            },
+          });
+        }
+        return d;
+      });
+      return NextResponse.json(updated);
+    }
 
     // Status-only update
     if (body.status !== undefined && body.jobRole === undefined) {
-      const allowedStatuses = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+      const allowedStatuses = ["PENDING", "APPROVED", "REJECTED", "DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
       if (!allowedStatuses.includes(String(body.status))) return jsonError("Invalid status", 400);
       const updated = await prisma.recruitmentDrive.update({
         where: { id: driveId },

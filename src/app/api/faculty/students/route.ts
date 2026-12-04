@@ -37,7 +37,7 @@ export async function GET() {
         orderBy: { name: "asc" },
       }),
       prisma.recruitmentDrive.findMany({
-        where: { status: "ACTIVE" },
+        where: { status: { in: ["APPROVED", "ACTIVE"] } },
         include: {
           company: { select: { name: true } },
           requirements: { include: { skill: { select: { name: true } } } },

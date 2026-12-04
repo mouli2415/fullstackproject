@@ -172,8 +172,24 @@ export default function RecruiterDashboardPage() {
                       </td>
                       <td className="py-2.5 pr-3 text-slate-600">{d._count.applications}</td>
                       <td className="py-2.5">
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                          {d.status}
+                        <span
+                          className={`rounded px-2 py-0.5 text-xs font-medium ${
+                            d.status === "PENDING"
+                              ? "bg-amber-50 text-amber-800"
+                              : d.status === "APPROVED" || d.status === "ACTIVE"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : d.status === "REJECTED"
+                                  ? "bg-red-50 text-red-700"
+                                  : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {d.status === "PENDING"
+                            ? "Pending Approval"
+                            : d.status === "APPROVED" || d.status === "ACTIVE"
+                              ? "Approved"
+                              : d.status === "REJECTED"
+                                ? "Rejected"
+                                : d.status}
                         </span>
                       </td>
                     </tr>

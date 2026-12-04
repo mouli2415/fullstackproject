@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, parseFiniteNumber, parseId, parseJson, text } from "@/lib/api";
 
-const ALLOWED_STATUSES = ["DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
+const ALLOWED_STATUSES = ["PENDING", "APPROVED", "REJECTED", "DRAFT", "UPCOMING", "ACTIVE", "CLOSED", "COMPLETED"];
 
 function parseRequirements(raw: unknown): { skillId: number; requiredLevel: number }[] {
   if (!Array.isArray(raw)) return [];
@@ -170,7 +170,7 @@ export async function POST(request: Request) {
           minTwelfthPercent: fields.minTwelfthPercent,
           eligibleBranches: fields.eligibleBranches,
           eligibleGradYears: fields.eligibleGradYears,
-          status: fields.status,
+          status: "PENDING",
         },
       });
 
@@ -222,15 +222,26 @@ export async function PATCH(request: Request) {
       return jsonError("You cannot modify another company's placement drive", 403);
     }
 
-    // Status-only toggle (publish / unpublish / close)
+    // Status-only toggle (recruiters cannot self-approve PENDING or REJECTED drives)
     if (body.status !== undefined && body.jobRole === undefined) {
       const nextStatus = text(body.status);
       if (!ALLOWED_STATUSES.includes(nextStatus)) {
         return jsonError("Invalid drive status", 400);
       }
+      if (["APPROVED", "ACTIVE"].includes(nextStatus) && ["PENDING", "REJECTED"].includes(existing.status)) {
+        return jsonError("Only the Placement Cell can approve pending or rejected drives", 403);
+      }
+      const resolvedStatus =
+        ["APPROVED", "ACTIVE"].includes(nextStatus) && existing.status === "DRAFT"
+          ? "PENDING"
+          : nextStatus;
+
       const updated = await prisma.recruitmentDrive.update({
         where: { id: driveId },
-        data: { status: nextStatus },
+        data: {
+          status: resolvedStatus,
+          ...(resolvedStatus === "PENDING" ? { rejectionReason: null } : {}),
+        },
         include: {
           company: true,
           requirements: { include: { skill: true } },
@@ -242,6 +253,11 @@ export async function PATCH(request: Request) {
 
     const fields = validateDriveInput(body);
     if ("error" in fields) return jsonError(fields.error ?? "Invalid drive data", 400);
+
+    const nextEditStatus =
+      existing.status === "PENDING" || existing.status === "REJECTED"
+        ? "PENDING"
+        : existing.status;
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.recruitmentDrive.update({
@@ -263,7 +279,8 @@ export async function PATCH(request: Request) {
           minTwelfthPercent: fields.minTwelfthPercent,
           eligibleBranches: fields.eligibleBranches,
           eligibleGradYears: fields.eligibleGradYears,
-          status: fields.status,
+          status: nextEditStatus,
+          ...(nextEditStatus === "PENDING" ? { rejectionReason: null } : {}),
         },
       });
 

@@ -108,7 +108,9 @@ export async function POST(request: Request) {
 
     if (!student) return jsonError("Please create your profile first", 404);
     if (!drive) return jsonError("Drive not found", 404);
-    if (drive.status !== "ACTIVE") return jsonError("This recruitment drive is not accepting applications", 409);
+    if (!["APPROVED", "ACTIVE"].includes(drive.status)) {
+      return jsonError("This recruitment drive is not approved or accepting applications", 409);
+    }
     if (isPastDeadline(drive.lastDate)) return jsonError("The application deadline for this drive has passed", 409);
 
     const eligibility = checkEligibility(student, drive);

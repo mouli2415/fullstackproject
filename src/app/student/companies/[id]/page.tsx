@@ -79,6 +79,7 @@ const APP_BADGE: Record<ApplicationStatus, { tone: "blue" | "yellow" | "red" | "
 };
 
 const DRIVE_BADGE: Record<string, { tone: "green" | "blue" | "gray" | "yellow"; label: string }> = {
+  APPROVED: { tone: "green", label: "Approved" },
   ACTIVE: { tone: "green", label: "Active" },
   UPCOMING: { tone: "blue", label: "Upcoming" },
   CLOSED: { tone: "gray", label: "Closed" },
@@ -326,12 +327,12 @@ export default function DriveDetailPage() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={applyToDrive}
-                disabled={applying || drive.status !== "ACTIVE" || eligibility.status !== "eligible"}
+                disabled={applying || (drive.status !== "APPROVED" && drive.status !== "ACTIVE") || eligibility.status !== "eligible"}
                 className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {applying ? "Applying..." : "Apply for this drive"}
               </button>
-              {drive.status !== "ACTIVE" ? (
+              {drive.status !== "APPROVED" && drive.status !== "ACTIVE" ? (
                 <span className="text-xs text-gray-500">This drive is not currently accepting applications ({drive.status}).</span>
               ) : eligibility.status !== "eligible" ? (
                 <span className="text-xs text-gray-500">
